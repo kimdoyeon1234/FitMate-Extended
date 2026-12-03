@@ -1,30 +1,225 @@
 # FitMate-Extended
 
-FitMate-Extended는 팀 졸업 프로젝트 FitMate를 기반으로 한 개인 포트폴리오 프로젝트입니다. 기존 운동 수행 경험을 확장하고, AI 개발 도구의 제안을 실제 코드와 테스트로 검증한 과정을 GitHub에 남깁니다.
+<p align="center">
+  <img src="images/fitmate-extended-banner.svg" alt="FitMate-Extended — AI-Powered Personal Fitness Assistant" width="1120" />
+</p>
 
-| 기여 범위 | 내용 |
+<p align="center">
+  <strong>AI가 설계하고, 카메라가 분석하는 나만의 운동 루틴</strong><br />
+  Android · Wear OS · Computer Vision
+</p>
+
+<p align="center">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&amp;logo=kotlin&amp;logoColor=white" />
+  <img alt="Android" src="https://img.shields.io/badge/Android-147D54?style=for-the-badge&amp;logo=android&amp;logoColor=white" />
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-075CB4?style=for-the-badge&amp;logo=jetpackcompose&amp;logoColor=white" />
+  <img alt="CameraX" src="https://img.shields.io/badge/CameraX-0067C3?style=for-the-badge&amp;logo=android&amp;logoColor=white" />
+  <br />
+  <img alt="Wear OS" src="https://img.shields.io/badge/Wear%20OS-185ABC?style=for-the-badge&amp;logo=wearos&amp;logoColor=white" />
+  <img alt="ChatGPT" src="https://img.shields.io/badge/ChatGPT-11735A?style=for-the-badge" />
+  <img alt="Codex" src="https://img.shields.io/badge/Codex-303646?style=for-the-badge" />
+</p>
+
+<p align="center">
+  <a href="#key-features">주요 기능</a> ·
+  <a href="#feature-preview">실기기 시연</a> ·
+  <a href="#tech-stack">기술 스택</a> ·
+  <a href="#architecture">아키텍처</a><br />
+  <a href="#ai-assisted-development">AI 협업</a> ·
+  <a href="#development-roadmap">로드맵</a> ·
+  <a href="#getting-started">실행 방법</a>
+</p>
+
+## About Project
+
+FitMate-Extended는 개인에게 맞춘 운동 계획을 실제 운동 수행과 연결하는 Android 프로젝트입니다. 장기적으로는 휴대폰 카메라로 움직임을 읽고, 각도·반복 수·자세 피드백을 운동 세션에 연결하는 것을 목표로 합니다.
+
+| 구분 | 기여 범위 |
 | --- | --- |
-| 팀 프로젝트 · FitMate | AI 기반 맞춤 운동 루틴 추천, Android 운동 관리, 스마트워치 연동. 아래의 기능 설명, 화면 자료와 팀원 정보는 원 프로젝트를 소개합니다. |
-| 개인 확장 · FitMate-Extended | 개발 절차·기술 결정·검증 기록 정비. **개발 예정**인 기능은 스마트폰 카메라 기반 실시간 자세 분석, 관절 각도 측정, 반복 횟수 자동 집계, 자세 교정 피드백입니다. |
+| **팀 프로젝트 · FitMate** | AI 기반 맞춤 루틴 추천, 운동 수행·기록, Wear OS 심박 및 운동 데이터 연동을 구현했습니다. |
+| **개인 확장 · FitMate-Extended** | Debug 전용 CameraX 입력과 프레임 진단을 구현하고 실기기에서 검증했습니다. 카메라 화면은 로그인과 운동 세션 없이 독립 실행되며, 권한·Activity·의존성은 Debug에만 포함됩니다. |
+
+## Key Features
+
+![완료 · Debug 전용](https://img.shields.io/badge/%EC%99%84%EB%A3%8C-Debug%20%EC%A0%84%EC%9A%A9-1B7049?style=flat-square) ![개발 중](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%A4%91-075CB4?style=flat-square) ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square)
+
+| 기능 | 상태 | 현재 범위 |
+| --- | --- | --- |
+| 실시간 카메라 입력 | ![완료 · Debug 전용](https://img.shields.io/badge/%EC%99%84%EB%A3%8C-Debug%20%EC%A0%84%EC%9A%A9-1B7049?style=flat-square) | 프리뷰, 권한 요청, 전·후면 전환 및 생명주기 관리 |
+| 프레임 수집 및 성능 측정 | ![완료 · Debug 전용](https://img.shields.io/badge/%EC%99%84%EB%A3%8C-Debug%20%EC%A0%84%EC%9A%A9-1B7049?style=flat-square) | ImageAnalysis 콜백 기반 해상도·회전·수신 FPS·누적 수 표시 |
+| AI 기반 신체 관절 인식 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | MediaPipe와 ML Kit 후보를 비교하고 랜드마크 추적을 검증 |
+| 관절 각도 분석 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 지원 동작의 관절 각도 계산 |
+| 운동 횟수 자동 측정 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 동작 단계 전이를 이용한 반복 판정 |
+| 실시간 자세 교정 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 추적 신뢰도와 동작 조건에 따른 안내 |
+| 기존 운동 수행 기능 통합 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 기존 휴대폰 운동 세션에 카메라 모드를 선택 기능으로 연결 |
+
+카메라 입력과 프레임 진단은 [CameraX PR #3](https://github.com/kimdoyeon1234/FitMate-Extended/pull/3)에 포함되었습니다. 기능 상태는 [개발 로드맵](#development-roadmap)에서 단계별로 확인할 수 있습니다.
+
+## Feature Preview
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/34eb12dc-c991-4f7f-b377-59eedce156a5" width="270" alt="FitMate 카메라 테스트의 실기기 화면. 카메라 프리뷰와 프레임 해상도, 회전, 수신 FPS, 누적 수가 표시됩니다." />
+</p>
+
+**최초 실기기 관찰값**
+
+| 프레임 해상도 | 회전 메타데이터 | 분석 콜백 수신 FPS | 측정 시점 누적 |
+| :---: | :---: | :---: | :---: |
+| 640 × 480 | 90° | 28.1 | 346프레임 |
+
+표의 수치와 첨부 스크린샷은 **서로 다른 시점**에 기록했습니다. 28.1 FPS는 최초 테스트 중 한 시점의 분석 콜백 수신 속도입니다. 기기 모델명과 OS는 미확인입니다. 프레임은 진단에 사용한 뒤 해제하며 원본 영상은 저장하거나 전송하지 않습니다. [실기기 검증 기록](docs/experiments/pixel8-camera-input.md)
+
+## Tech Stack
+
+| 카테고리 | 기술 |
+| --- | --- |
+| **Language** | ![Kotlin · 2.0.21](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white) |
+| **UI & Design** | ![Jetpack Compose · BOM 2024.09.00](https://img.shields.io/badge/Jetpack%20Compose-BOM%202024.09.00-075CB4?style=flat-square&logo=jetpackcompose&logoColor=white) ![Material 3](https://img.shields.io/badge/Material%203-4338CA?style=flat-square) ![FitMate · Design System](https://img.shields.io/badge/FitMate-Design%20System-075CB4?style=flat-square) |
+| **Architecture** | ![Clean Architecture](https://img.shields.io/badge/Clean%20Architecture-475569?style=flat-square) ![MVVM](https://img.shields.io/badge/MVVM-4338CA?style=flat-square) ![Multi-Module · 12 modules](https://img.shields.io/badge/Multi--Module-12%20modules-075CB4?style=flat-square) ![Navigation Compose · 2.9.5](https://img.shields.io/badge/Navigation%20Compose-2.9.5-075CB4?style=flat-square) |
+| **Dependency Injection** | ![Hilt · 2.57.1](https://img.shields.io/badge/Hilt-2.57.1-1B7049?style=flat-square&logo=android&logoColor=white) ![KSP · 2.0.21-1.0.28](https://img.shields.io/badge/KSP-2.0.21--1.0.28-7044CC?style=flat-square&logo=kotlin&logoColor=white) |
+| **Asynchronous Programming** | ![Kotlin Coroutines · 1.9.0](https://img.shields.io/badge/Kotlin%20Coroutines-1.9.0-7044CC?style=flat-square&logo=kotlin&logoColor=white) ![Flow](https://img.shields.io/badge/Flow-7044CC?style=flat-square) |
+| **State Management** | ![Lifecycle · 2.9.4](https://img.shields.io/badge/Lifecycle-2.9.4-1B7049?style=flat-square&logo=android&logoColor=white) ![ViewModel](https://img.shields.io/badge/ViewModel-075CB4?style=flat-square) ![StateFlow](https://img.shields.io/badge/StateFlow-7044CC?style=flat-square) |
+| **Network & Authentication** | ![Retrofit · 2.11.0](https://img.shields.io/badge/Retrofit-2.11.0-1B7049?style=flat-square) ![OkHttp · 4.12.0](https://img.shields.io/badge/OkHttp-4.12.0-475569?style=flat-square) ![Kotlinx Serialization · 1.7.3](https://img.shields.io/badge/Kotlinx%20Serialization-1.7.3-7044CC?style=flat-square) ![Bearer Token](https://img.shields.io/badge/Bearer%20Token-475569?style=flat-square) |
+| **Camera & Computer Vision** | ![CameraX · 1.6.2 · Debug](https://img.shields.io/badge/CameraX-1.6.2%20%C2%B7%20Debug-075CB4?style=flat-square&logo=android&logoColor=white) ![ImageAnalysis](https://img.shields.io/badge/ImageAnalysis-075CB4?style=flat-square) ![MediaPipe · 후보](https://img.shields.io/badge/MediaPipe-%ED%9B%84%EB%B3%B4-7044CC?style=flat-square) ![ML Kit · 후보](https://img.shields.io/badge/ML%20Kit-%ED%9B%84%EB%B3%B4-7044CC?style=flat-square) |
+| **Wear OS** | ![Wear OS](https://img.shields.io/badge/Wear%20OS-075CB4?style=flat-square&logo=wearos&logoColor=white) ![Health Services · 1.1.0](https://img.shields.io/badge/Health%20Services-1.1.0-1B7049?style=flat-square) ![Wearable Data Layer · 18.2.0](https://img.shields.io/badge/Wearable%20Data%20Layer-18.2.0-075CB4?style=flat-square) ![Room · 2.6.1](https://img.shields.io/badge/Room-2.6.1-475569?style=flat-square) |
+| **Build & Development** | ![Gradle · 8.13](https://img.shields.io/badge/Gradle-8.13-02303A?style=flat-square&logo=gradle&logoColor=white) ![AGP · 8.13.2](https://img.shields.io/badge/AGP-8.13.2-1B7049?style=flat-square&logo=android&logoColor=white) ![JDK · 21](https://img.shields.io/badge/JDK-21-475569?style=flat-square) ![Android SDK · 36](https://img.shields.io/badge/Android%20SDK-36-1B7049?style=flat-square&logo=android&logoColor=white) ![Android Studio](https://img.shields.io/badge/Android%20Studio-1B7049?style=flat-square&logo=androidstudio&logoColor=white) |
+| **Testing** | ![JUnit · 4.13.2](https://img.shields.io/badge/JUnit-4.13.2-1B7049?style=flat-square) ![Espresso · 3.7.0](https://img.shields.io/badge/Espresso-3.7.0-475569?style=flat-square) ![Compose UI Test](https://img.shields.io/badge/Compose%20UI%20Test-075CB4?style=flat-square&logo=jetpackcompose&logoColor=white) |
+| **AI-Assisted Development** | ![ChatGPT](https://img.shields.io/badge/ChatGPT-1B7049?style=flat-square) ![Codex](https://img.shields.io/badge/Codex-303646?style=flat-square) ![GitHub](https://img.shields.io/badge/GitHub-475569?style=flat-square&logo=github&logoColor=white) |
+
+<details>
+<summary>버전 기준과 Debug 의존성 상세</summary>
+
+표의 라이브러리 버전은 [Version Catalog](gradle/libs.versions.toml), Gradle 버전은 [Gradle Wrapper](gradle/wrapper/gradle-wrapper.properties) 기준입니다. **Hilt 선언은 2.57.1**입니다. CameraX 도입 후 해석된 **휴대폰 Debug의 Dagger 런타임은 2.59**, Release의 Dagger 런타임은 2.57.1이었습니다. [의존성 검증 기록](docs/ai-development/debug-camera-input.md)
+
+</details>
+
+## Architecture
+
+기존 Clean Architecture, MVVM, 멀티 모듈 경계를 유지합니다. 휴대폰의 기능별 Compose 화면과 ViewModel은 도메인 계약을 사용하고, 데이터 모듈이 Repository 구현과 외부 통신을 담당합니다.
+
+<p align="center">
+  <img src="images/frontend-architecture.svg" alt="팀 FitMate의 휴대폰 앱 아키텍처. 앱, 프레젠테이션, 데이터, 도메인 및 백엔드의 관계" width="780" />
+  <br />
+  <sub>팀 FitMate의 휴대폰 앱 아키텍처</sub>
+</p>
+
+| 영역 | Gradle 모듈 |
+| --- | --- |
+| 앱 | `:app`, `:wear` |
+| 도메인과 데이터 | `:domain`, `:data` |
+| 기능 UI | `:presentation:auth`, `:presentation:home`, `:presentation:routine`, `:presentation:workout`, `:presentation:record`, `:presentation:mypage` |
+| 공통 UI와 통신 계약 | `:presentation:designsystem`, `:wearprotocol` |
+
+```mermaid
+flowchart TB
+  PHONE["휴대폰 앱 · :app"] --> WORKOUT["운동 기능 · :presentation:workout"]
+  WORKOUT --> DEBUG["Debug · 독립 카메라 Activity"]
+  WORKOUT --> RELEASE["Release · 기존 운동 흐름"]
+  DEBUG --> CAMERA["카메라 권한 + CameraX + ImageAnalysis"]
+  RELEASE --> RELEASE_SCOPE["테스트 Activity · 카메라 권한 · CameraX 제외"]
+```
+
+[12개 모듈의 책임과 의존성](docs/architecture.md) · [Debug 카메라 분리 결정](docs/decisions/0001-debug-camera-input.md)
+
+## Troubleshooting
+
+**Activity Task 공유 오류를 실기기에서 발견하고 수정했습니다.**
+
+| 단계 | 관찰 및 조치 |
+| --- | --- |
+| **발견 · 개발자** | FitMate를 실행한 채 홈에서 카메라 테스트 아이콘을 누르면 기존 FitMate 화면이 다시 열렸습니다. |
+| **분석 · Codex** | Debug 병합 매니페스트를 확인했습니다. 두 Activity가 앱 기본 Task Affinity를 공유해 기존 태스크가 전면으로 돌아오는 증상과 일치했습니다. |
+| **수정 · Codex** | Debug 카메라 Activity에만 `${applicationId}.cameraTest`를 지정했습니다. 기존 MainActivity의 내비게이션과 실행 모드는 유지했습니다. |
+| **재검증 · 개발자** | 기존 앱을 종료하지 않고 두 런처와 최근 앱에서 각각 전환했습니다. 기존 FitMate 화면 유지, 카메라 프리뷰·프레임 수신, 홈 복귀와 재실행을 확인했습니다. |
+
+[트러블슈팅과 빌드 검증](docs/ai-development/debug-camera-input.md#트러블슈팅--카메라-런처가-기존-fitmate-화면을-표시) · [수정 전후 실기기 결과](docs/experiments/pixel8-camera-input.md)
 
 ## AI-Assisted Development
 
-ChatGPT는 기능 범위와 대안 비교, 검증 시나리오 정리에 활용합니다. Codex는 저장소 탐색, 변경 초안, 빌드·테스트와 diff 검토를 지원합니다. 개발자는 제안을 검토·수정하고 직접 확인한 결과를 PR에 기록합니다.
+| 역할 | 기여 |
+| --- | --- |
+| ![ChatGPT · 요구사항과 설계](https://img.shields.io/badge/ChatGPT-%EC%9A%94%EA%B5%AC%EC%82%AC%ED%95%AD%EA%B3%BC%20%EC%84%A4%EA%B3%84-1B7049?style=flat-square) | 요구사항 정의, 기술 후보 비교, 설계 검토를 지원합니다. |
+| ![Codex · 구현과 검증](https://img.shields.io/badge/Codex-%EA%B5%AC%ED%98%84%EA%B3%BC%20%EA%B2%80%EC%A6%9D-4338CA?style=flat-square) | 저장소 분석, 구현, 빌드·테스트, 문서화를 지원합니다. |
+| ![Developer · 판단과 승인](https://img.shields.io/badge/Developer-%ED%8C%90%EB%8B%A8%EA%B3%BC%20%EC%8A%B9%EC%9D%B8-075CB4?style=flat-square) | 기술 선택을 결정하고, 코드를 검토하며, 직접 실기기에서 확인한 뒤 변경을 승인합니다. |
 
-- [개발 로드맵](docs/roadmap.md) · [모듈 아키텍처](docs/architecture.md)
-- [기술 의사결정](docs/decisions/README.md) · [기술 실험](docs/experiments/README.md)
-- [AI 개발 기록](docs/ai-development/README.md) · [Phase 0 환경 및 빌드 검증](docs/ai-development/phase-0-environment-verification.md)
+```mermaid
+flowchart TB
+  I["Issue"] --> R["요구사항 분석 · ChatGPT"]
+  R --> D["기술 설계 · ChatGPT"]
+  D --> H["개발자 검토"]
+  H --> C["구현 · Codex"]
+  C --> B["빌드 및 테스트 · Codex"]
+  B --> T["실기기 검증 · Developer"]
+  T --> S["트러블슈팅 · Developer + Codex"]
+  S -->|"수정 후 재검증"| C
+  S -->|"검증 완료"| P["PR · Developer 검토"]
+  P --> M["Merge · Developer 최종 승인"]
 
-## 개인 저장소에서 실행
+  classDef chat fill:#D9F4E8,stroke:#13845D,color:#0C402F
+  classDef codex fill:#EDE4FF,stroke:#7550B5,color:#382365
+  classDef developer fill:#DDEFFF,stroke:#1767B4,color:#143F69
+  classDef shared fill:#F2EDF8,stroke:#75658C,color:#392A4B
+  class R,D chat
+  class C,B codex
+  class I,H,T,P,M developer
+  class S shared
+```
+
+PR에는 AI가 제안하거나 구현한 범위와 개발자가 직접 검증한 결과를 구분합니다. [AI 개발 기록](docs/ai-development/README.md) · [협업 규칙](AGENTS.md)
+
+## Development Roadmap
+
+| 단계 | 상태 | 확인한 결과 또는 다음 범위 |
+| --- | --- | --- |
+| Phase 0 · 개발 환경 | ![완료](https://img.shields.io/badge/%EC%99%84%EB%A3%8C-1B7049?style=flat-square) | JDK·SDK 환경과 휴대폰·Wear OS Debug 빌드 검증 |
+| Phase 1 · AI 개발 환경 | ![완료](https://img.shields.io/badge/%EC%99%84%EB%A3%8C-1B7049?style=flat-square) | 개발 규칙, 이슈·PR 템플릿, 기술 결정 및 검증 기록 정비 |
+| Phase 2 · 카메라와 랜드마크 | ![개발 중](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%A4%91-075CB4?style=flat-square) | **Debug CameraX 구현과 실기기 검증 완료**. 모델 선정과 랜드마크 인식은 개발 예정 |
+| Phase 3 · 관절 각도와 반복 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 각도 계산과 반복 판정, 종목별 검증 |
+| Phase 4 · 수행 화면과 자세 피드백 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 기존 수행 화면 통합, 추적 품질에 따른 피드백 |
+| Phase 5 · 확장 검토 | ![개발 예정](https://img.shields.io/badge/%EA%B0%9C%EB%B0%9C%20%EC%98%88%EC%A0%95-8A5209?style=flat-square) | 대상 종목 확대와 저장·서버 연동 범위 검토 |
+
+**검증 범위** · 운동 모듈 Debug 단위 테스트, 휴대폰·Wear OS Debug 빌드, 변형별 병합 매니페스트 확인, 휴대폰 카메라 실기기 재검증을 완료했습니다. 워치 연동 실기기 테스트와 Release APK 전체 빌드·실행은 미실행입니다. [상세 로드맵](docs/roadmap.md) · [CameraX 검증 기록](docs/ai-development/debug-camera-input.md)
+
+## Documentation
+
+| 분류 | 문서 |
+| --- | --- |
+| 설계와 계획 | [개발 로드맵](docs/roadmap.md) · [아키텍처](docs/architecture.md) · [기술 의사결정](docs/decisions/README.md) |
+| 실험과 검증 | [기술 실험](docs/experiments/README.md) · [Phase 0 환경 검증](docs/ai-development/phase-0-environment-verification.md) · [카메라 실기기 검증](docs/experiments/pixel8-camera-input.md) |
+| AI 개발과 협업 | [AI 개발 기록](docs/ai-development/README.md) · [CameraX 구현·검증 기록](docs/ai-development/debug-camera-input.md) · [AGENTS.md](AGENTS.md) |
+
+## Getting Started
 
 ```bash
 git clone https://github.com/kimdoyeon1234/FitMate-Extended.git
 cd FitMate-Extended
 ```
 
-Android Studio에서 프로젝트를 열고 Gradle JDK **21** 및 Android SDK **36**을 설정한 뒤 Gradle Sync를 실행합니다. Windows에서 `.\gradlew.bat assembleDebug`로 휴대폰과 워치 Debug 빌드를 확인할 수 있습니다. macOS·Linux에서는 `./gradlew assembleDebug`를 사용합니다. 실행 구성은 휴대폰 `app`, Wear OS `wear`입니다. 서버 연결 준비는 아래의 기존 FitMate 실행 안내를 참고하세요.
+1. Android Studio에서 프로젝트를 열고 **Gradle JDK 21**과 **Android SDK 36**을 설정한 뒤 Gradle Sync를 실행합니다. 최소 API는 휴대폰 25, Wear OS 30입니다.
+2. 휴대폰과 Wear OS Debug 변형을 빌드합니다.
+
+```powershell
+.\gradlew.bat :app:assembleDebug :wear:assembleDebug
+```
+
+macOS·Linux에서는 `./gradlew :app:assembleDebug :wear:assembleDebug`를 사용합니다.
+
+| 실행 대상 | 실행 방법 |
+| --- | --- |
+| **FitMate Android** | 휴대폰이나 에뮬레이터에 Android Studio의 `app` 실행 구성을 배포합니다. 서버 설정은 팀 프로젝트의 기존 실행 안내를 참고합니다. |
+| **FitMate Wear OS** | Wear OS 기기나 에뮬레이터에 `wear` 실행 구성을 배포합니다. |
+| **Debug 카메라 테스트** | 휴대폰 `app` Debug 빌드 설치 후 별도 런처 **FitMate 카메라 테스트**를 열고 카메라 권한을 허용합니다. 로그인이나 운동 세션 시작 없이 테스트할 수 있습니다. |
 
 ## 기존 팀 프로젝트 · FitMate
+
+**원본 팀 프로젝트** · [FitMate Frontend](https://github.com/fitmate-team/frontend) · [FitMate Backend](https://github.com/fitmate-team/backend)
+
+<img src="app/src/main/res/mipmap-xxhdpi/ic_launcher.png" alt="팀 FitMate 운동화 앱 로고" width="48" />
+
+**팀 기여** · 김나영 (AI·Backend), 김민서 (Backend), 김도연 (Frontend), 김지아 (Frontend)
+
+<details>
+<summary><strong>팀 FitMate 원본 소개 · 기능, 앱 화면, 아키텍처, 실행 방법 및 팀원 보기</strong></summary>
 
 <div align="center">
 <h1>FitMate 🏋️</h1>
@@ -378,3 +573,5 @@ app/build/outputs/apk/debug/app-debug.apk
 | 김민서 | Backend | [Linaeformin](https://github.com/Linaeformin) |
 | 김도연 | Frontend | [kimdoyeon1234](https://github.com/kimdoyeon1234) |
 | 김지아 | Frontend | [Lemon0610](https://github.com/Lemon0610) |
+
+</details>
