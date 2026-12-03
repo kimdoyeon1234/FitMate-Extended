@@ -7,6 +7,14 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val poseExperimentEnabled = providers.gradleProperty("poseExperiment").orNull == "true"
+
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) { variant ->
+        if (poseExperimentEnabled) variant.minSdk = 28
+    }
+}
+
 android {
     namespace = "com.fitmate.app"
 
