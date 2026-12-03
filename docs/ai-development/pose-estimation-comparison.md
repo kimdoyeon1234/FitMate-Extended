@@ -35,3 +35,22 @@ Codex가 실험 Debug 경로에 단계별 나노초 마크, 고정 메모리 통
 - 일반 Debug 및 기존 JVM 테스트 명령 `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest --console=plain` 성공.
 - 실험 Debug 및 JVM 테스트와 Release 산출물 확인 명령 `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest :app:processReleaseMainManifest :app:mergeReleaseAssets -PposeExperiment=true --console=plain` 성공. Release 매니페스트 최소 API 25, 대상 API 36 확인.
 - ADB 정상 연결 기기 0대. 기기 모델·Android 버전·API 수준, 실기기 모델·렌즈 전환, 실제 백엔드, 계측 설정에 따른 성능 및 장시간 메모리·발열은 미검증이다.
+
+## Phase 3-B-2 하드웨어 가속
+
+개발자가 제공한 예비 계측에서 SDK 평균 지연은 MediaPipe Lite 144.0 ms, ML Kit Base 71.7 ms였다. 회전(24.7 / 21.6 ms), Bitmap 복사(3.4 / 3.0 ms), 워커 대기(0.6 / 0.6 ms)보다 커서 이 단계의 실험 변수로 가속 설정을 선택했다. [네 가지 조건과 실기기 프로토콜](../experiments/pose-estimation-comparison.md#phase-3-b-2-하드웨어-가속-비교)
+
+Codex가 가속 선택과 세션 재생성, SDK 초기화 및 첫 추론 시간 표시, 가속별 어댑터 생성과 회귀 테스트를 구현했다. 기존 워커에는 유휴 스레드 교체 가능성이 있었으므로 안정적인 단일 추론 스레드를 사용하고 MediaPipe GPU 어댑터에서는 생성 스레드와 호출·종료 스레드가 같은지 확인한다. 기존 한 건 처리, 세션 폐기, 버퍼 보유 정책을 유지한다. GPU 초기화 실패는 원인을 UI에 표시하고 사용자가 CPU를 직접 선택할 수 있게 했다. ML Kit CPU_GPU 선호 조건은 실제 GPU 실행 주장과 구분한다.
+
+- `./gradlew.bat :app:assembleDebug :wear:assembleDebug :presentation:workout:testDebugUnitTest --console=plain` 성공.
+- `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest :app:processReleaseMainManifest :app:mergeReleaseAssets :app:mergeReleaseNativeLibs -PposeExperiment=true --console=plain` 성공. 가속 요청별 팩터리, 처리 스레드 일관성, 폴백 없이 GPU 실패 전달과 명시적인 CPU 재선택, ML Kit 표시 문구를 JVM에서 검증했다.
+- 실험 옵션을 켠 Release 런타임 의존성에서 자세 SDK 0건을 확인했다. Release 병합 자산에 MediaPipe Lite와 ML Kit 자세 모델이 없다. ADB 정상 연결 기기는 0대였다.
+- 실기기 MediaPipe GPU 생성·첫 결과, ML Kit 가속 선택 여부, 모델·렌즈 전환 및 화면 이탈 시 네이티브 해제, 동일 조건 반복 측정은 미검증이다. GPU 개선율은 실기기 결과 확보 후 산출한다.
+
+## Phase 3-B-3 실기기 벤치마크 데이터 수집
+
+Codex가 Phase 3-B-2의 가속 조건과 프레임 처리 경로를 유지한 채 자동 워밍업·측정·반복, 기기 경계 표본, P99 및 자세 좌표의 시간적 변동, 종료 상태 저장, Android 파일 선택기를 통한 JSON 내보내기를 구현했다. 실기기 성능 비교와 결과 해석은 측정 데이터 수집 이후에 진행한다. [정의·통제 조건·수집 절차](../experiments/pose-benchmark.md)
+
+- `./gradlew.bat :app:assembleDebug :wear:assembleDebug :presentation:workout:testDebugUnitTest --console=plain` 성공.
+- `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest :app:processReleaseMainManifest :app:mergeReleaseAssets -PposeExperiment=true --console=plain` 성공. 신규 JVM 테스트에서 시간 창, 첫 프레임 신호, CPU 표본 구간, P99, 관절 안정성 및 해상도 변경을 검증했다.
+- 실기기의 자동 5회 실행, 열·CPU·PSS 읽기, SAF 내보내기, 네이티브 가속 및 성능 실측은 미검증이다. 원본 프레임이나 임의 성능 수치를 결과로 추가하지 않았다.
