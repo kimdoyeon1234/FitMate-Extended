@@ -28,7 +28,8 @@ FitMate는 팀 졸업 프로젝트로 개발한 AI 운동 루틴 추천 및 스�
 
 ## Git과 AI 기록
 
-- 작업 목적에 맞춰 `feat/…`, `fix/…`, `docs/…` 등 별도 브랜치를 사용한다. 커밋 제목은 `feat:`, `fix:`, `docs:`, `build:` 등의 접두사와 한국어 설명을 사용한다.
+- 작업 유형 접두사는 소문자로 통일한다. Issue·PR 제목은 `[feat]`, `[fix]`, `[docs]`, `[experiment]` 형식, 커밋 제목은 `feat:`, `fix:`, `docs:`, `experiment:` 형식, 브랜치는 `feat/…`, `fix/…`, `docs/…`, `experiment/…` 형식을 사용한다. `build`, `perf`, `test`, `refactor`, `chore`, `style`, `ci` 등 기존 유형도 사용하며 제목에는 한국어 설명을 쓴다.
+- 프로젝트 최종 완성까지 `README.md`와 README 배너의 기존 디자인을 보존한다.
 - 커밋·Push·PR 생성·Merge 전 해당 작업의 승인을 확인한다. Push 전 실제 Push URL을 확인하고 원격 설정을 임의로 변경하지 않는다.
 - AI가 실질적으로 기여한 커밋은 메시지 마지막 트레일러에 `Assisted-by: Codex`를 넣는다. PR에는 AI 기여와 개발자의 검토·수정·직접 검증을 구분한다.
 - 주요 결정과 실험은 [의사결정](docs/decisions/README.md), [AI 개발 기록](docs/ai-development/README.md), [실험](docs/experiments/README.md) 규칙에 따라 기록한다.
