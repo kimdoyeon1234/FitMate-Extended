@@ -5,17 +5,18 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 
-internal class MlKitPoseDetector : PoseDetector {
+internal class MlKitPoseDetector(hardwareConfig: Int) : PoseDetector {
     private val detector = PoseDetection.getClient(
         PoseDetectorOptions.Builder()
             .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
-            .setPreferredHardwareConfigs(PoseDetectorOptions.CPU)
+            .setPreferredHardwareConfigs(hardwareConfig)
             .build()
     )
 
     override fun detect(frame: PoseFrame): PoseResult {
         val input = InputImage.fromBitmap(frame.bitmap, 0)
-        frame.timing?.mark(PoseMark.SDK_START)
+        val started = System.nanoTime()
+        frame.timing?.mark(PoseMark.SDK_START, started)
         val task = detector.process(input)
         frame.timing?.mark(PoseMark.TASK_SUBMITTED)
         // The session never interrupts this worker. Also preserve ownership if an external
@@ -25,8 +26,10 @@ internal class MlKitPoseDetector : PoseDetector {
             while (true) {
                 try {
                     val pose = Tasks.await(task)
-                    frame.timing?.mark(PoseMark.TASK_DONE)
-                    frame.timing?.mark(PoseMark.SDK_DONE)
+                    val ended = System.nanoTime()
+                    frame.sdkNanos = ended - started
+                    frame.timing?.mark(PoseMark.TASK_DONE, ended)
+                    frame.timing?.mark(PoseMark.SDK_DONE, ended)
                     return PoseResult(frame.id, pose.allPoseLandmarks.map { point ->
                         PoseLandmark(
                             id = point.landmarkType,

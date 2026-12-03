@@ -207,7 +207,7 @@ private fun LivePreview(
     }
     DisposableEffect(preview, owner, front, extension?.sessionKey) {
         val session = WorkoutCameraSession(
-            preview, owner, front, onSwitchAvailable, onFrame, onError, extension?.open()
+            preview, owner, front, onSwitchAvailable, onFrame, onError, extension?.open(front)
         )
         session.start()
         onDispose { session.close() }

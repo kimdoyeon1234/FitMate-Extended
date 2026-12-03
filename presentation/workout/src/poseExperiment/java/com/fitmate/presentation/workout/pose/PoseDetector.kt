@@ -3,7 +3,9 @@ package com.fitmate.presentation.workout.pose
 import android.graphics.Bitmap
 
 /** Owned, upright ARGB_8888 pixels. The caller keeps them alive through detect(). */
-internal data class PoseFrame(val id: Long, val timestampMillis: Long, val bitmap: Bitmap, val timing: PoseTiming? = null)
+internal data class PoseFrame(val id: Long, val timestampMillis: Long, val bitmap: Bitmap, val timing: PoseTiming? = null) {
+    var sdkNanos: Long = -1
+}
 
 internal enum class PoseModel(val label: String) {
     MEDIAPIPE_LITE("MediaPipe Lite"),

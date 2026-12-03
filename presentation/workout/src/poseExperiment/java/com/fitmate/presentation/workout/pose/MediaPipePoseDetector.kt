@@ -7,14 +7,15 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 
-internal class MediaPipePoseDetector(context: Context) : PoseDetector {
+internal class MediaPipePoseDetector(context: Context, delegate: Delegate) : PoseDetector {
+    private val gpuThread = if (delegate == Delegate.GPU) Thread.currentThread() else null
     private val landmarker = PoseLandmarker.createFromOptions(
         context,
         PoseLandmarker.PoseLandmarkerOptions.builder()
             .setBaseOptions(
                 BaseOptions.builder()
                     .setModelAssetPath("pose_landmarker_lite.task")
-                    .setDelegate(Delegate.CPU)
+                    .setDelegate(delegate)
                     .build()
             )
             .setRunningMode(RunningMode.VIDEO)
@@ -23,13 +24,17 @@ internal class MediaPipePoseDetector(context: Context) : PoseDetector {
     )
 
     override fun detect(frame: PoseFrame): PoseResult {
+        checkGpuThread()
         val width = frame.bitmap.width
         val height = frame.bitmap.height
         val input = BitmapImageBuilder(frame.bitmap).build()
         val result = try {
-            frame.timing?.mark(PoseMark.SDK_START)
+            val started = System.nanoTime()
+            frame.timing?.mark(PoseMark.SDK_START, started)
             landmarker.detectForVideo(input, frame.timestampMillis).also {
-                frame.timing?.mark(PoseMark.SDK_DONE)
+                val ended = System.nanoTime()
+                frame.sdkNanos = ended - started
+                frame.timing?.mark(PoseMark.SDK_DONE, ended)
             }
         } finally {
             input.close()
@@ -54,5 +59,14 @@ internal class MediaPipePoseDetector(context: Context) : PoseDetector {
         return PoseResult(frame.id, landmarks)
     }
 
-    override fun close() = landmarker.close()
+    override fun close() {
+        checkGpuThread()
+        landmarker.close()
+    }
+
+    private fun checkGpuThread() {
+        check(gpuThread == null || Thread.currentThread() === gpuThread) {
+            "GPU delegate는 초기화한 작업 스레드에서 사용해야 합니다."
+        }
+    }
 }

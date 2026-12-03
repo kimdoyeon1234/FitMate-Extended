@@ -42,7 +42,7 @@ internal enum class PoseEvent(val label: String) {
     EMPTY("빈 포즈"), ERROR("오류"), TIMEOUT("타임아웃"), STALE("이전 세션 폐기")
 }
 
-internal data class LatencyStats(val mean: Double, val median: Double, val p95: Double)
+internal data class LatencyStats(val mean: Double, val median: Double, val p95: Double, val p99: Double)
 
 internal class LatencyHistogram {
     private val buckets = LongArray(10_001)
@@ -63,14 +63,17 @@ internal class LatencyHistogram {
         val first = (count + 1) / 2
         val second = count / 2 + 1
         val tail = kotlin.math.ceil(count * 0.95).toLong()
+        val tail99 = kotlin.math.ceil(count * 0.99).toLong()
         var seen = 0L
+        var p95 = -1
         var lower = -1
         var upper = -1
         for (bucket in 0..largest) {
             seen += buckets[bucket]
             if (lower < 0 && seen >= first) lower = bucket
             if (upper < 0 && seen >= second) upper = bucket
-            if (seen >= tail) return LatencyStats(total / count / 1_000_000.0, (lower + upper) / 2.0, bucket.toDouble())
+            if (p95 < 0 && seen >= tail) p95 = bucket
+            if (seen >= tail99) return LatencyStats(total / count / 1_000_000.0, (lower + upper) / 2.0, p95.toDouble(), bucket.toDouble())
         }
         error("히스토그램 표본 수 불일치")
     }

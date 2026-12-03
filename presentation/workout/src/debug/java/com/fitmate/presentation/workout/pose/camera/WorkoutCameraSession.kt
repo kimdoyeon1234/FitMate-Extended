@@ -97,6 +97,7 @@ internal class WorkoutCameraSession(
     }
 
     private fun fail(message: String) {
+        consumer?.onCameraError(message)
         close()
         onError(message)
     }

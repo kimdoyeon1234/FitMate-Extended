@@ -1,5 +1,7 @@
 package com.fitmate.presentation.workout.pose.camera
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fitmate.presentation.workout.pose.PixelPoint
 import com.fitmate.presentation.workout.pose.PoseExperimentViewModel
 import com.fitmate.presentation.workout.pose.PoseModel
+import com.fitmate.presentation.workout.pose.PoseAcceleration
 import com.fitmate.presentation.workout.pose.PoseEvent
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -37,7 +40,7 @@ internal fun rememberCameraPreviewExtension(): CameraPreviewExtension? {
 private class PosePreviewExtension(private val model: PoseExperimentViewModel) : CameraPreviewExtension {
     override val sessionKey: Any get() = model.sessionKey
 
-    override fun open(): CameraFrameConsumer = model.open()
+    override fun open(front: Boolean): CameraFrameConsumer = model.open(front)
 
     @Composable
     override fun Controls(active: Boolean) {
@@ -59,7 +62,25 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
             }
         }
         Text(state.status)
-        Text(if (state.cameraOnly) "모델 실행 없음" else "실행 환경 · CPU 요청 / 실제 백엔드 미확인", style = MaterialTheme.typography.bodySmall)
+        if (!state.cameraOnly) {
+            var accelerationExpanded by remember { mutableStateOf(false) }
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { accelerationExpanded = true }) {
+                    Text("실행 설정 · ${state.acceleration.label(state.model)}")
+                }
+                DropdownMenu(expanded = accelerationExpanded, onDismissRequest = { accelerationExpanded = false }) {
+                    PoseAcceleration.entries.forEach { candidate ->
+                        DropdownMenuItem(text = { Text(candidate.label(state.model)) }, onClick = {
+                            accelerationExpanded = false
+                            model.selectAcceleration(candidate)
+                        })
+                    }
+                }
+            }
+            Text(state.acceleration.backendDescription(state.model), style = MaterialTheme.typography.bodySmall)
+            Text("초기화 ${state.initializationMillis.display("ms")} · 첫 추론 ${state.firstInferenceMillis.display("ms")}",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (active && state.failed) {
             OutlinedButton(onClick = model::retry) { Text("모델 재시도") }
         }
@@ -74,8 +95,11 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
     @Composable
     override fun Metrics() {
         val state = model.uiState
-        LaunchedEffect(state.measuring) {
-            while (state.measuring) {
+        val benchmark = model.benchmark
+        val progress = benchmark.progress
+        val running = progress != null
+        LaunchedEffect(state.measuring, running) {
+            while (state.measuring || running) {
                 delay(1_000)
                 model.refreshMetrics()
             }
@@ -96,7 +120,7 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
             Text(if (detail) "상세 계측 접기" else "상세 계측 펼치기")
         }
         if (detail) {
-            OutlinedButton(enabled = !state.measuring, onClick = model::toggleDetailedTiming) {
+            OutlinedButton(enabled = !state.measuring && !running, onClick = model::toggleDetailedTiming) {
                 Text(if (state.detailedTiming) "세부 계측 켜짐" else "세부 계측 꺼짐")
             }
             Text("해상도 ${snapshot.resolution ?: "—"} · 경과 ${snapshot.elapsed.display("초")}")
@@ -116,10 +140,24 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = state.ready || state.measuring,
+                enabled = !running && (state.ready || state.measuring),
                 onClick = { if (state.measuring) model.stopMeasurement() else model.startMeasurement() }
             ) { Text(if (state.measuring) "측정 종료" else "측정 시작") }
-            OutlinedButton(onClick = model::resetMeasurement) { Text("초기화") }
+            OutlinedButton(enabled = !running, onClick = model::resetMeasurement) { Text("초기화") }
+        }
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) model.exportBenchmark(uri)
+        }
+        if (progress != null) Text("벤치마크 ${progress.round}/5 · ${progress.phase.label} · ${progress.remainingSeconds}초")
+        benchmark.message?.let { Text(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running) OutlinedButton(onClick = model::stopBenchmark) { Text("벤치마크 중단") }
+            else Button(enabled = !state.measuring && model.benchmarkAvailable, onClick = model::startBenchmark) {
+                Text("벤치마크 시작 (5회)")
+            }
+            OutlinedButton(enabled = !running && benchmark.savedCount > 0, onClick = {
+                export.launch("fitmate-pose-benchmark.json")
+            }) { Text("JSON 내보내기 (${benchmark.savedCount})") }
         }
     }
 }
