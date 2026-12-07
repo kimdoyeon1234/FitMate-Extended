@@ -60,6 +60,7 @@ androidComponents {
 android {
     sourceSets.named("debug") {
         java.srcDir(if (poseExperimentEnabled) "src/poseExperiment/java" else "src/cameraOnly/java")
+        if (poseExperimentEnabled) manifest.srcFile("src/poseExperiment/AndroidManifest.xml")
     }
     if (poseExperimentEnabled) {
         sourceSets.maybeCreate("testDebug").java.srcDir("src/testPoseExperiment/java")

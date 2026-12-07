@@ -1,0 +1,176 @@
+param(
+    [Parameter(Mandatory = $true)][string]$VideoPath,
+    [string]$Serial,
+    [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA ('FitMate/pose-video/' + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
+    [ValidateSet('Both','Realtime','Throughput')][string]$Mode = 'Both',
+    [ValidateRange(0,600)][int]$WarmupSeconds = 10,
+    [ValidateRange(0,3600)][int]$MeasurementSeconds = 0,
+    [ValidateRange(1,5)][int]$Repeats = 1,
+    [ValidateRange(30,86400)][int]$ResultTimeoutSeconds = 1200,
+    [ValidateRange(0,1800)][int]$CooldownTimeoutSeconds = 300,
+    [switch]$Smoke
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$video = (Resolve-Path -LiteralPath $VideoPath).Path
+if ([IO.Path]::GetExtension($video) -ine '.mp4') { throw 'MP4 input required.' }
+$hash = (Get-FileHash -LiteralPath $video -Algorithm SHA256).Hash.ToLowerInvariant()
+$adb = (Get-Command adb).Source
+$package = 'com.fitmate.app'
+$activity = "$package/com.fitmate.presentation.workout.pose.PoseVideoBenchmarkActivity"
+$devices = @(& $adb devices | ForEach-Object { if ($_ -match '^([^\s]+)\s+device\s*$') { $Matches[1] } })
+if ($LASTEXITCODE -ne 0) { throw 'adb devices failed.' }
+if (!$Serial -and $devices.Count -eq 1) { $Serial = $devices[0] }
+if (!$Serial -or $Serial -notin $devices -or $Serial -notmatch '^[a-zA-Z0-9_.:-]+$') {
+    throw 'Connect and authorize a device, then select it with -Serial if needed.'
+}
+if ($Smoke) {
+    $WarmupSeconds = 0
+    $MeasurementSeconds = 3
+    $Repeats = 1
+}
+$null = New-Item -ItemType Directory -Path $OutputDirectory -Force
+$output = (Resolve-Path -LiteralPath $OutputDirectory).Path
+if ($output -eq $repo -or $output.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Choose an output directory outside the Git working tree.'
+}
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Invoke-Adb {
+    param([string[]]$Arguments)
+    $lines = & $adb -s $Serial @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "ADB command failed: $($Arguments[0])" }
+    $lines
+}
+function Get-ThermalStatus {
+    $thermal = (Invoke-Adb -Arguments @('shell','dumpsys','thermalservice')) -join " "
+    if ($thermal -match '(?i)Thermal Status:\s*(\d+)') { return [int]$Matches[1] }
+    return $null
+}
+function Copy-Video {
+    $staging = '/data/local/tmp/fitmate-pose-' + [guid]::NewGuid().ToString('N')
+    try {
+        Invoke-Adb -Arguments @('shell', "umask 077; mkdir $staging") | Out-Null
+        Invoke-Adb -Arguments @('push', $video, "$staging/input.mp4") | Out-Null
+        Invoke-Adb -Arguments @('shell', "cat $staging/input.mp4 | run-as $package sh -c 'cat > no_backup/pose-video/input.mp4'") | Out-Null
+    } finally {
+        & $adb -s $Serial shell "rm -f $staging/input.mp4; rmdir $staging" | Out-Null
+    }
+    $remoteDigest = (Invoke-Adb -Arguments @('shell','run-as',$package,'toybox','sha256sum','no_backup/pose-video/input.mp4')) -join ''
+    if (!$remoteDigest.StartsWith($hash, [StringComparison]::OrdinalIgnoreCase)) { throw 'Video SHA-256 mismatch.' }
+}
+function Save-DeviceRun {
+    param([string]$Id, [string]$Path)
+    $captureArgs = @('-s',$Serial,'exec-out','run-as',$package,'cat',"no_backup/pose-video/$Id.json")
+    $capture = Start-Process -FilePath $adb -ArgumentList $captureArgs -RedirectStandardOutput $Path -Wait -PassThru -NoNewWindow
+    if ($capture.ExitCode -ne 0) { throw 'Could not retrieve device JSON.' }
+    [IO.File]::ReadAllText($Path, $utf8) | ConvertFrom-Json
+}
+$conditions = @(
+    @{ Model = 'MEDIAPIPE_LITE'; Acceleration = 'CPU'; Label = 'CPU' },
+    @{ Model = 'MEDIAPIPE_LITE'; Acceleration = 'HARDWARE'; Label = 'GPU' },
+    @{ Model = 'ML_KIT_BASE'; Acceleration = 'CPU'; Label = 'CPU' },
+    @{ Model = 'ML_KIT_BASE'; Acceleration = 'HARDWARE'; Label = 'CPU_GPU' }
+)
+$modes = switch ($Mode) { 'Both' { 'REALTIME'; 'THROUGHPUT' }; 'Realtime' { 'REALTIME' }; 'Throughput' { 'THROUGHPUT' } }
+$rows = New-Object 'System.Collections.Generic.List[object]'
+$deviceModel = (Invoke-Adb -Arguments @('shell','getprop','ro.product.model')) -join ''
+$androidVersion = (Invoke-Adb -Arguments @('shell','getprop','ro.build.version.release')) -join ''
+function Save-Summary {
+    $archive = @{ schemaVersion = 2; schema_version = 2; runs = @($rows.ToArray()) }
+    [IO.File]::WriteAllText((Join-Path $output 'benchmark.json'), ($archive | ConvertTo-Json -Depth 30), $utf8)
+    $comparison = $rows | ForEach-Object {
+        [PSCustomObject]@{
+            Model = $_.model; Request = $_.requested_acceleration; Mode = $_.video_mode; Repeat = $_.repeat
+            Status = $_.status; Reason = $_.reason; Backend = $_.actual_backend_status
+            ValidFPS = $_.metrics.valid_fps; ValidPercent = $_.metrics.detection.valid_percent
+            MeanMs = $_.metrics.frame_to_result_latency.mean_ms; P50Ms = $_.metrics.frame_to_result_latency.p50_ms
+            P95Ms = $_.metrics.frame_to_result_latency.p95_ms; P99Ms = $_.metrics.frame_to_result_latency.p99_ms
+            SDKMeanMs = $_.metrics.sdk_latency.mean_ms; DecodeMeanMs = $_.video_decode_latency.mean_ms
+            CopyMeanMs = $_.image_copy_latency.mean_ms; RotationMeanMs = $_.image_rotation_latency.mean_ms
+            DropPercent = $_.playback_drop_percent; ThermalStart = $_.thermal_status_start; ThermalEnd = $_.thermal_status_end
+        }
+    }
+    $comparison | Export-Csv -LiteralPath (Join-Path $output 'comparison.csv') -NoTypeInformation -Encoding UTF8
+}
+Push-Location $repo
+try {
+    & .\gradlew.bat :app:assembleDebug '-PposeExperiment=true' --console=plain
+    if ($LASTEXITCODE -ne 0) { throw 'Experiment Debug build failed.' }
+    $apk = Join-Path $repo 'app/build/outputs/apk/debug/app-debug.apk'
+    Invoke-Adb -Arguments @('install','-r',$apk)
+    Invoke-Adb -Arguments @('shell','run-as',$package,'mkdir','-p','no_backup/pose-video')
+    try {
+        Copy-Video
+        foreach ($repeat in 1..$Repeats) {
+            $order = @(0..3 | ForEach-Object { ($_ + $repeat - 1) % 4 })
+            $modeOrder = @($modes)
+            if ($repeat % 2 -eq 0) { [array]::Reverse($modeOrder); [array]::Reverse($order) }
+            foreach ($videoMode in $modeOrder) {
+                foreach ($index in $order) {
+                    $condition = $conditions[$index]
+                    $id = 'video-' + [guid]::NewGuid().ToString('N')
+                    $path = Join-Path $output "$id.json"
+                    $current = @{
+                        schemaVersion = 2; schema_version = 2; experiment_id = $id; repeat = $repeat
+                        status = 'interrupted'; reason = 'Host did not receive a terminal result.'
+                        started_at_utc = [DateTimeOffset]::UtcNow.ToString('o')
+                        input_source = 'video'; measurement_method = 'automatic'; video_mode = $videoMode
+                        model = $condition.Model; requested_acceleration = $condition.Label; actual_backend_status = 'unverified'
+                        device_model = $deviceModel; android_version = $androidVersion; video_sha256 = $hash
+                        warmup_target_seconds = $WarmupSeconds; measurement_target_seconds = $MeasurementSeconds
+                    }
+                    [IO.File]::WriteAllText($path, ($current | ConvertTo-Json -Depth 30), $utf8)
+                    $started = $false
+                    try {
+                        $cooldown = [Diagnostics.Stopwatch]::StartNew()
+                        $thermal = Get-ThermalStatus
+                        while ($null -ne $thermal -and $thermal -ge 2 -and $cooldown.Elapsed.TotalSeconds -lt $CooldownTimeoutSeconds) {
+                            Start-Sleep -Seconds 5
+                            $thermal = Get-ThermalStatus
+                        }
+                        $current['host_thermal_status_before_launch'] = $thermal
+                        if ($null -ne $thermal -and $thermal -ge 2) { throw 'Thermal cooldown timed out before launch.' }
+                        Invoke-Adb -Arguments @('shell','am','force-stop',$package)
+                        $launch = Invoke-Adb -Arguments @('shell','am','start','-W','-n',$activity,
+                            '--es','run_id',$id,'--es','model',$condition.Model,'--es','acceleration',$condition.Acceleration,
+                            '--es','mode',$videoMode,'--es','video_sha256',$hash,
+                            '--ei','warmup_seconds',"$WarmupSeconds",'--ei','measurement_seconds',"$MeasurementSeconds")
+                        if (($launch -join ' ') -match 'Error|Exception') { throw ($launch -join ' ') }
+                        $started = $true
+                        $wait = [Diagnostics.Stopwatch]::StartNew()
+                        while ($true) {
+                            if ($wait.Elapsed.TotalSeconds -ge $ResultTimeoutSeconds) { throw 'Device result timed out.' }
+                            & $adb -s $Serial shell run-as $package test -f "no_backup/pose-video/$id.json"
+                            if ($LASTEXITCODE -eq 0) { break }
+                            Start-Sleep -Seconds 2
+                        }
+                        $result = Save-DeviceRun -Id $id -Path (Join-Path $output "$id.download")
+                        Remove-Item -LiteralPath (Join-Path $output "$id.download")
+                        $result | Add-Member -NotePropertyName repeat -NotePropertyValue $repeat
+                        $result | Add-Member -NotePropertyName host_thermal_status_before_launch -NotePropertyValue $thermal
+                        $current = $result
+                    } catch {
+                        $current['status'] = if ($started) { 'interrupted' } else { 'failed' }
+                        $current['reason'] = $_.Exception.Message
+                        $current['finished_at_utc'] = [DateTimeOffset]::UtcNow.ToString('o')
+                        if ($started) { & $adb -s $Serial shell am force-stop $package | Out-Null }
+                    } finally {
+                        [IO.File]::WriteAllText($path, ($current | ConvertTo-Json -Depth 30), $utf8)
+                        $rows.Add($current)
+                        Save-Summary
+                    }
+                }
+            }
+        }
+    } finally {
+        & $adb -s $Serial shell am force-stop $package | Out-Null
+        & $adb -s $Serial shell run-as $package rm -f no_backup/pose-video/input.mp4 | Out-Null
+    }
+    Import-Csv (Join-Path $output 'comparison.csv') | Format-Table Model,Request,Mode,Status,ValidFPS,MeanMs,P95Ms
+    Write-Output "Results: $output"
+    if (@($rows | Where-Object { $_.status -ne 'success' }).Count -gt 0) {
+        throw 'One or more conditions failed or were interrupted. See the saved JSON.'
+    }
+} finally {
+    Pop-Location
+}

@@ -481,7 +481,7 @@ private fun PoseEngineTimes.toJson() = JSONObject().apply {
 
 private fun DetectionSummary.validPercent(): Double? = if (normal == 0L) null else valid * 100.0 / normal
 
-private fun DetectionSummary.toJson() = JSONObject().apply {
+internal fun DetectionSummary.toJson() = JSONObject().apply {
     put("normal_sdk_returns", normal)
     put("empty_poses", empty)
     put("all_landmarks_invalid", invalid)
@@ -493,18 +493,18 @@ private fun DetectionSummary.toJson() = JSONObject().apply {
     setNullable("valid_percent", validPercent())
 }
 
-private fun JSONObject.setNullable(name: String, value: Any?) {
+internal fun JSONObject.setNullable(name: String, value: Any?) {
     put(name, value ?: JSONObject.NULL)
 }
 
-private fun LatencyStats.toJson() = JSONObject().apply {
+internal fun LatencyStats.toJson() = JSONObject().apply {
     put("mean_ms", mean)
     put("p50_ms", median)
     put("p95_ms", p95)
     put("p99_ms", p99)
 }
 
-private fun PoseMetricsSnapshot.toJson(cameraOnly: Boolean) = JSONObject().apply {
+internal fun PoseMetricsSnapshot.toJson(cameraOnly: Boolean) = JSONObject().apply {
     put("measurement_seconds", elapsed)
     put("received_frames", received)
     put("completed_frames", completed)
