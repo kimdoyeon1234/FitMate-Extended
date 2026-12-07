@@ -13,11 +13,13 @@ internal data class UprightPixels(
 ) {
     fun previewPoints(landmarks: List<PoseLandmark>): Map<Int, PixelPoint> {
         val transform = bufferToPreview ?: return emptyMap()
+        val values = FloatArray(2)
         return landmarks.associate { point ->
             val preview = projectUprightPoint(
                 PixelPoint(point.xPixels, point.yPixels), bufferWidth, bufferHeight, rotation
             ) { buffer ->
-                val values = floatArrayOf(buffer.x, buffer.y)
+                values[0] = buffer.x
+                values[1] = buffer.y
                 transform.mapPoints(values)
                 PixelPoint(values[0], values[1])
             }
@@ -37,10 +39,7 @@ internal fun copyUpright(image: ImageProxy, sensorToPreview: Matrix?, timing: Po
     val source = image.toBitmap()
     timing?.mark(PoseMark.COPIED)
     val upright = try {
-        if (rotation == 0) source else Bitmap.createBitmap(
-            source, 0, 0, source.width, source.height,
-            Matrix().apply { setRotate(rotation.toFloat()) }, false
-        )
+        source.uprightPoseFrame(rotation)
     } catch (error: Exception) {
         source.recycle()
         throw error
@@ -49,3 +48,7 @@ internal fun copyUpright(image: ImageProxy, sensorToPreview: Matrix?, timing: Po
     if (source !== upright) source.recycle()
     return UprightPixels(upright, image.width, image.height, rotation, transform)
 }
+
+internal fun Bitmap.uprightPoseFrame(rotation: Int): Bitmap =
+    if (rotation == 0) this else Bitmap.createBitmap(this, 0, 0, width, height,
+        Matrix().apply { postRotate(rotation.toFloat()) }, false)

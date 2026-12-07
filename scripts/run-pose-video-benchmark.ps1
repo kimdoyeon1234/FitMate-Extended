@@ -3,6 +3,9 @@ param(
     [string]$Serial,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA ('FitMate/pose-video/' + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
     [ValidateSet('Both','Realtime','Throughput')][string]$Mode = 'Both',
+    [ValidateSet('Legacy','Optimized','Verify','VerifyLegacy')][string]$Pipeline = 'Legacy',
+    [ValidateSet('All','MediaPipe','MLKit')][string]$OnlyModel = 'All',
+    [ValidateSet('All','CPU','Hardware')][string]$OnlyAcceleration = 'All',
     [ValidateRange(0,600)][int]$WarmupSeconds = 10,
     [ValidateRange(0,3600)][int]$MeasurementSeconds = 0,
     [ValidateRange(1,5)][int]$Repeats = 1,
@@ -71,6 +74,13 @@ $conditions = @(
     @{ Model = 'ML_KIT_BASE'; Acceleration = 'CPU'; Label = 'CPU' },
     @{ Model = 'ML_KIT_BASE'; Acceleration = 'HARDWARE'; Label = 'CPU_GPU' }
 )
+if ($Pipeline -in @('Verify','VerifyLegacy')) { $Mode = 'Throughput' }
+if ($OnlyModel -eq 'MediaPipe') { $conditions = @($conditions | Where-Object { $_.Model -eq 'MEDIAPIPE_LITE' }) }
+if ($OnlyModel -eq 'MLKit') { $conditions = @($conditions | Where-Object { $_.Model -eq 'ML_KIT_BASE' }) }
+if ($OnlyAcceleration -ne 'All') {
+    $conditions = @($conditions | Where-Object { $_.Acceleration -eq $OnlyAcceleration })
+}
+$pipelineName = if ($Pipeline -eq 'VerifyLegacy') { 'VERIFY_LEGACY' } else { $Pipeline.ToUpperInvariant() }
 $modes = switch ($Mode) { 'Both' { 'REALTIME'; 'THROUGHPUT' }; 'Realtime' { 'REALTIME' }; 'Throughput' { 'THROUGHPUT' } }
 $rows = New-Object 'System.Collections.Generic.List[object]'
 $deviceModel = (Invoke-Adb -Arguments @('shell','getprop','ro.product.model')) -join ''
@@ -81,7 +91,7 @@ function Save-Summary {
     $comparison = $rows | ForEach-Object {
         [PSCustomObject]@{
             Model = $_.model; Request = $_.requested_acceleration; Mode = $_.video_mode; Repeat = $_.repeat
-            Status = $_.status; Reason = $_.reason; Backend = $_.actual_backend_status
+            Pipeline = $_.pipeline; Status = $_.status; Reason = $_.reason; Backend = $_.actual_backend_status
             ValidFPS = $_.metrics.valid_fps; ValidPercent = $_.metrics.detection.valid_percent
             MeanMs = $_.metrics.frame_to_result_latency.mean_ms; P50Ms = $_.metrics.frame_to_result_latency.p50_ms
             P95Ms = $_.metrics.frame_to_result_latency.p95_ms; P99Ms = $_.metrics.frame_to_result_latency.p99_ms
@@ -102,7 +112,7 @@ try {
     try {
         Copy-Video
         foreach ($repeat in 1..$Repeats) {
-            $order = @(0..3 | ForEach-Object { ($_ + $repeat - 1) % 4 })
+            $order = @(0..($conditions.Count - 1) | ForEach-Object { ($_ + $repeat - 1) % $conditions.Count })
             $modeOrder = @($modes)
             if ($repeat % 2 -eq 0) { [array]::Reverse($modeOrder); [array]::Reverse($order) }
             foreach ($videoMode in $modeOrder) {
@@ -114,7 +124,7 @@ try {
                         schemaVersion = 2; schema_version = 2; experiment_id = $id; repeat = $repeat
                         status = 'interrupted'; reason = 'Host did not receive a terminal result.'
                         started_at_utc = [DateTimeOffset]::UtcNow.ToString('o')
-                        input_source = 'video'; measurement_method = 'automatic'; video_mode = $videoMode
+                        input_source = 'video'; measurement_method = 'automatic'; video_mode = $videoMode; pipeline = $pipelineName
                         model = $condition.Model; requested_acceleration = $condition.Label; actual_backend_status = 'unverified'
                         device_model = $deviceModel; android_version = $androidVersion; video_sha256 = $hash
                         warmup_target_seconds = $WarmupSeconds; measurement_target_seconds = $MeasurementSeconds
@@ -133,7 +143,7 @@ try {
                         Invoke-Adb -Arguments @('shell','am','force-stop',$package)
                         $launch = Invoke-Adb -Arguments @('shell','am','start','-W','-n',$activity,
                             '--es','run_id',$id,'--es','model',$condition.Model,'--es','acceleration',$condition.Acceleration,
-                            '--es','mode',$videoMode,'--es','video_sha256',$hash,
+                            '--es','mode',$videoMode,'--es','video_sha256',$hash,'--es','pipeline',$pipelineName,
                             '--ei','warmup_seconds',"$WarmupSeconds",'--ei','measurement_seconds',"$MeasurementSeconds")
                         if (($launch -join ' ') -match 'Error|Exception') { throw ($launch -join ' ') }
                         $started = $true
