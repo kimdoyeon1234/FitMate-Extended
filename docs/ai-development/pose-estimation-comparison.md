@@ -54,3 +54,20 @@ Codex가 Phase 3-B-2의 가속 조건과 프레임 처리 경로를 유지한 �
 - `./gradlew.bat :app:assembleDebug :wear:assembleDebug :presentation:workout:testDebugUnitTest --console=plain` 성공.
 - `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest :app:processReleaseMainManifest :app:mergeReleaseAssets -PposeExperiment=true --console=plain` 성공. 신규 JVM 테스트에서 시간 창, 첫 프레임 신호, CPU 표본 구간, P99, 관절 안정성 및 해상도 변경을 검증했다.
 - 실기기의 자동 5회 실행, 열·CPU·PSS 읽기, SAF 내보내기, 네이티브 가속 및 성능 실측은 미검증이다. 원본 프레임이나 임의 성능 수치를 결과로 추가하지 않았다.
+
+## Phase 3-B-4 준비 상태 및 측정 신뢰성
+
+개발자가 Galaxy A51의 수동·자동 결과를 제공했다. Codex는 시작 버튼의 가드 차이, 빈 정상 반환을 워밍업 기준으로 썼던 점, 수동 결과가 저장되지 않던 점과 동일 엔진 재사용을 확인했다. 기존 예비 결과는 [Galaxy A51 기록](../experiments/pose-estimation-comparison.md#phase-3-b-4-galaxy-a51-예비-관측)에 실패·저검출 회차와 함께 기록했다. 검출률 변화의 실제 원인은 미확인이다.
+
+코드는 엔진 상태와 공통 준비 조건, 두 워밍업 정책, 1회·5회 및 엔진 교체 정책, v2 실행 상태와 진단, 수동·자동 결과의 공통 저장, 선택 JSON 내보내기를 구현했다. 자동 종료 시 60초 시점 통계를 고정하여 PSS를 읽는 동안 중단되더라도 이미 고정된 값으로 결과를 만든다. 준비 시간은 SDK 생성과 큐 대기를 분리하며 기존 10초 초기화 제한을 유지한다.
+
+- `./gradlew.bat :app:assembleDebug :wear:assembleDebug :presentation:workout:testDebugUnitTest --console=plain` 성공.
+- `./gradlew.bat :app:assembleDebug :presentation:workout:testDebugUnitTest :app:processReleaseMainManifest :app:mergeReleaseAssets -PposeExperiment=true --console=plain` 성공. 초기 실험 빌드에서 회차 표시 문자열의 Kotlin 보간 오류를 수정한 후 다시 통과했다.
+- 신규 JVM 검증은 초기화·첫 반환·첫 유효 상태, 두 워밍업 정책과 제한 시간, 회차 선택·미실행, 중복 종료 권한 획득 방지 및 v1/v2 선택 JSON 직렬화 경계를 다룬다. 실기기의 네이티브 초기화·재생성·표시 정합성과 실제 파일 선택기 저장은 [재검증 절차](../experiments/pose-benchmark.md#galaxy-a51-재검증)에 남겼다.
+- 신규 신뢰성 JVM 테스트 7개 성공. 실험 옵션을 활성화한 Release 런타임에서 자세 SDK 의존성 0건과 MediaPipe·ML Kit 모델 병합 자산 제외를 확인했다. ADB 연결 기기가 없어 새 APK의 Galaxy A51 실기기 재검증을 실행하지 못했다.
+
+### Phase 3-B-4 최종 검토
+
+- 개발자가 Galaxy A51에서 수동 측정 4조건의 JSON v2 저장, 빈 포즈와 유효 자세 워밍업 분기, MediaPipe GPU delegate 요청의 재사용·재생성 15회, ML Kit CPU 선호 반복 중단을 직접 확인했다. [실측 및 미확인 항목](../experiments/pose-benchmark.md#galaxy-a51-최종-실기기-기록)
+- Codex는 초기화 제한, 타임스탬프 기준, 중단 PSS, 버튼 준비 조건, 종료 통계, 엔진 해제 및 JSON 호환 경로를 검토했다. 화면 갱신 코루틴이 종료 후 스냅샷을 다시 게시할 수 있는 경계를 보완하고, 기존 워밍업·초기화 한도와 v2 필드 의미를 유지했다.
+- 기존 검출률 급증은 이번 실험에서 재현되지 않았다. 실제 가속 백엔드와 당시 원인은 미확인으로 유지한다. 후속 성능 최적화에서는 SDK 지연과 프레임 전처리 지연을 분리해 동일 조건으로 비교한다.
