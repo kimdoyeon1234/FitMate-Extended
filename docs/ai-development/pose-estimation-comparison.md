@@ -1,4 +1,22 @@
-# Phase 3-A 자세 인식 실험 개발 기록
+# Phase 3 자세 인식 실험 개발 기록
+
+## 일정과 Git 이력
+
+날짜는 한국 표준시 기준이다. 기존 일지와 실험 기록에서 확인한 작업일을 Git 기록일과 구분했다. 결과를 전달받은 날짜만 확인되면 실기기 실행일은 미확인으로 남긴다. Phase 3-A부터 Phase 3-B-5-A까지는 [`experiment/pose-estimation`](https://github.com/kimdoyeon1234/FitMate-Extended/tree/experiment/pose-estimation) 브랜치에서 작업했다. Phase 3-B-5-A까지의 변경은 [PR #7](https://github.com/kimdoyeon1234/FitMate-Extended/pull/7)로 병합됐다. [병합 커밋 `fcf2cdf`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/fcf2cdf). 별도 Issue 번호는 미확인이다. 선행 CameraX 작업은 [PR #3](https://github.com/kimdoyeon1234/FitMate-Extended/pull/3)과 병합 [`485d3c9`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/485d3c9)에서 확인할 수 있다.
+
+| 단계 | 시작일 | 구현·완료일 | 실기기 검증일 | 최종 검토일 | Git 기록 |
+| --- | --- | --- | --- | --- | --- |
+| Phase 3-A 기본 인식 | 2026-12-03 작업 기록 | 2026-12-03 구현·자동 검증 기록 | 미확인. 개발자 예비 검증 결과 있음 | 미확인 | 2026-12-04 [`4606450`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/4606450) · [`2df5830`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/2df5830) · [`662362b`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/662362b) |
+| Phase 3-B-1 병목 계측 | 미확인 | 2026-12-04 기존 계측 기록 | 미확인. 기준선 수치는 후속 개발자 제공 | 미확인 | 2026-12-04 [`2df5830`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/2df5830) · [`22a919c`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/22a919c) · [`ee1e29c`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/ee1e29c) |
+| Phase 3-B-2 가속 설정 | 미확인 | 정확한 구현일 미확인. 2026-12-04 기능·테스트 기록 | 미확인. Galaxy A51 후속 관측은 3-B-4 참고 | 미확인 | 2026-12-04 [`b7a125f`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/b7a125f) · [`45a14e2`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/45a14e2) · [`a529e54`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/a529e54) |
+| Phase 3-B-3 자동 수집 | 미확인 | 정확한 구현일 미확인. 2026-12-04 기능·테스트 기록 | 미확인. Galaxy A51 후속 관측은 3-B-4 참고 | 미확인 | 2026-12-04 [`b7a125f`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/b7a125f) · [`29b53d7`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/29b53d7) · [`a529e54`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/a529e54) |
+| Phase 3-B-4 측정 신뢰성 | 2026-12-04 구현 작업 기록, 최초 분석일 미확인 | 2026-12-04 구현·자동 검증, 2026-12-07 최종 보완·커밋 | 실행일 미확인. 2026-12-07 최종 검토에 개발자 결과 반영 | 2026-12-07 | [`f0c7ba9`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/f0c7ba9) · [`a009d2c`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/a009d2c) · [`ca24690`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/ca24690) |
+| Phase 3-B-5 영상 입력과 전처리 | 2026-12-07 3-B-5-A 작업 기록 | A 완료, B는 구현 미착수 | A의 Galaxy A51 검증 참조 | A의 검토 참조 | 아래 하위 단계 참조 |
+| Phase 3-B-5-A 영상 자동화 | 2026-12-07 | 2026-12-07 구현·전송 오류 수정·기준선 확보 | 2026-12-07 | 2026-12-07 결과 승인 | [`d230fbf`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/d230fbf) · [`1c14ab3`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/1c14ab3) · [`fead6fb`](https://github.com/kimdoyeon1234/FitMate-Extended/commit/fead6fb) |
+| Phase 3-B-5-B 성능 최적화 | 미착수 | 미착수 | 미실행 | 미실행 | 관련 커밋 없음 |
+| Phase 3-B-6 추가 모델 및 Phase 3-C 비교·선정 | 미착수 | 미착수 | 미실행 | 미실행 | 관련 커밋 미확인 |
+
+## Phase 3-A 기본 자세 인식
 
 - 날짜: 2026-12-03
 - 기준: 개인 저장소 `main`의 `6743f5a`. CameraX PR #3 병합 커밋 `485d3c9`를 포함한다.
@@ -7,11 +25,11 @@
 - 실험 설계와 실기기 재현 방법: [실시간 자세 인식](../experiments/pose-estimation-comparison.md)
 - 기술 선택 상태: [검토 중](../decisions/0002-pose-estimation.md)
 
-## 기여와 검토
+### 기여와 검토
 
 개발자가 제품 범위, 버전, Git 작업 순서와 검증 조건을 승인하고 Debug 화면 참고 이미지를 제공했다. Codex가 기존 CameraX 생명주기를 조사하고, 변형 격리·모델 자산 검증·두 SDK 어댑터·오버레이·통계를 구현하고, JVM 테스트와 문서를 작성했다. 실기기에서 개발자가 직접 확인하는 항목은 실험 문서의 절차에 기록했다.
 
-## 검증 결과
+### 검증 결과
 
 | 항목 | 결과 |
 | --- | --- |
@@ -71,3 +89,23 @@ Codex가 Phase 3-B-2의 가속 조건과 프레임 처리 경로를 유지한 �
 - 개발자가 Galaxy A51에서 수동 측정 4조건의 JSON v2 저장, 빈 포즈와 유효 자세 워밍업 분기, MediaPipe GPU delegate 요청의 재사용·재생성 15회, ML Kit CPU 선호 반복 중단을 직접 확인했다. [실측 및 미확인 항목](../experiments/pose-benchmark.md#galaxy-a51-최종-실기기-기록)
 - Codex는 초기화 제한, 타임스탬프 기준, 중단 PSS, 버튼 준비 조건, 종료 통계, 엔진 해제 및 JSON 호환 경로를 검토했다. 화면 갱신 코루틴이 종료 후 스냅샷을 다시 게시할 수 있는 경계를 보완하고, 기존 워밍업·초기화 한도와 v2 필드 의미를 유지했다.
 - 기존 검출률 급증은 이번 실험에서 재현되지 않았다. 실제 가속 백엔드와 당시 원인은 미확인으로 유지한다. 후속 성능 최적화에서는 SDK 지연과 프레임 전처리 지연을 분리해 동일 조건으로 비교한다.
+
+## Phase 3-B-5-A 영상 기반 자동 벤치마크
+
+- **문제 정의 · 개발자** — 카메라 앞에서 같은 운동을 반복하고 모델·가속을 바꾸며 결과를 직접 내보내는 방식은 시간이 많이 들고 입력 자세·타이밍을 일정하게 유지하기 어려웠다. 개발자가 동일한 로컬 MP4를 재생하는 자동 벤치마크, ADB 실행·결과 회수, 실시간과 최대 처리량의 분리를 제안했다.
+- **설계와 검토 · 대화** — 개발자가 지정한 네 조건을 유지해 자동화 자체를 검증한 뒤 최적화하기로 했다. 설계 응답에서 MediaExtractor/MediaCodec으로 프레임을 순차 제공하고 기존 추론·계측·JSON v2를 재사용하는 방식을 구체화했다. 실시간은 마감 초과 누락을, 최대 처리량은 동일 프레임의 검출 범위를 비교하도록 구분했다. 검토 과정에서 개발자는 실시간 모드의 제출 부분집합 차이를 지적하고 동일 프레임 판정에는 최대 처리량 결과를 우선하도록 지정했다.
+- **구현과 오류 해결 · Codex** — 실험 Debug 전용 영상 입력, PowerShell 자동화, 프레임 스케줄링 테스트를 구현하고 일반·실험 Debug와 Wear 빌드, JVM 테스트, Release 격리를 검증했다. 첫 USB 실행에서 Windows 표준 입력 경로가 일부 바이트만 전달해 해시 검사가 실패했다. USB ADB 파일 전송과 기기 내부 복사로 수정한 뒤 SHA-256 일치와 임시 입력 정리를 확인했다.
+- **실측과 채택 근거 · 개발자와 Codex** — 개발자가 Galaxy A51과 기준 영상을 제공하고 실측을 승인했다. Codex가 스모크 8건과 전체 영상 8건을 실행해 JSON·CSV를 수집했다. 최대 처리량에서 네 조건이 같은 1,531프레임을 처리했다. 결과 비교에서는 유효 검출률과 정확도를 구분하고, 실제 백엔드는 미확인으로 유지했다. 실시간과 최대 처리량을 각각 유지한 이유는 입력 마감과 동일 프레임 비교를 한 측정으로 설명하기 어렵기 때문이다. [실행 절차·실측·지표 정의](../experiments/pose-video-benchmark.md)
+- **다음 단계 판단 · 개발자 승인** — 세 조건에서 평균 지연 비중이 가장 큰 YUV→Bitmap 변환을 첫 최적화 후보로 정리한 뒤 개발자가 구현과 기준선을 승인했다. 다른 기기·영상의 재현성, 반복 편차, 백엔드 확인, 정답 관절 좌표 검증은 남아 있다. Phase 3-B-5-B에서는 입력과 판정 정책을 유지하면서 픽셀 결과, 지연, 검출 및 누락률의 전후 차이를 검증할 예정이다.
+
+## 단계별 설계 채택과 범위 결정
+
+이 기록에서 **대화 설계·검토**는 개발자와 AI가 대화에서 판단한 범위를 뜻한다. 별도 ChatGPT 작업과 Codex 응답을 구분할 근거가 없는 구간은 개별 기여를 미확인으로 둔다. 구현과 자동 검증은 해당 작업에서 확인한 Codex 기여만 기록한다.
+
+| 단계 | 개발자의 관측·제안 | 설계 검토와 채택·범위 판단 |
+| --- | --- | --- |
+| 3-A | 기본 인식에 필요한 Lite와 Base부터 구현하고 기존 운동·워치와 분리하도록 범위를 승인했다. | Debug에서 두 모델과 공통 입력·계측을 먼저 검증했다. 구현 기반을 확인한 뒤 병목 계측으로 넘어갔고 추가 모델과 최종 선택은 보류했다. [실험 설계](../experiments/pose-estimation-comparison.md) |
+| 3-B-1 | 예비 실측에서 두 모델 모두 15 FPS·P95 100ms 목표에 못 미침을 확인하고 처리 구간 계측을 요청했다. | SDK, 복사, 회전, 워커 대기와 UI를 분리하는 방향을 채택했다. 가속과 해상도 변경을 제외해 기준선을 보존했다. 다음 가속 실험은 계측에서 SDK 구간이 가장 컸다는 관측을 근거로 정했다. |
+| 3-B-2 | SDK 추론과 결과 대기의 비중을 확인하고 가속 설정만 바꿔 비교하도록 요청했다. | GPU 초기화 실패를 별도 조건으로 보존하고 자동 CPU 폴백을 제외했다. 카메라 전처리·해상도·SDK 호출 모드는 유지하고, 실제 백엔드를 확인하지 못한 요청에는 확인 상태를 붙였다. |
+| 3-B-3 | 기기·발열·촬영 조건을 통제하고 10초 워밍업·60초 측정·5회 반복을 자동으로 저장하는 방향을 승인했다. | 회차 상태와 실패를 보존하는 JSON을 채택했다. 이 단계의 자동 검증에서 확인하지 못한 실기기 동작은 후속 확인으로 남겼다. |
+| 3-B-4 | GPU 선택 후 버튼 상태 차이, 회차별 검출률 급증, 수동 기록 누락을 보고하고 두 워밍업 정책과 재생성 비교를 요청했다. | 기존과의 비교를 위해 첫 정상 반환 모드를 유지하면서 첫 유효 검출 기준을 추가했다. 실패·중단을 보존하고 v1 기록을 유지했다. 재검증에서 급증이 재현되지 않아 원인을 확정하지 않았고, 수동 반복의 제약을 해결하기 위해 영상 자동화로 넘어갔다. |
