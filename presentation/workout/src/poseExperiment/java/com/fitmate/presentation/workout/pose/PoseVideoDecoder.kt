@@ -2,7 +2,6 @@ package com.fitmate.presentation.workout.pose
 
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
-import android.graphics.Matrix
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -23,7 +22,7 @@ internal class PoseVideoDecoder : AutoCloseable {
     private val output = MediaCodec.BufferInfo()
     private var inputEnded = false
     private var outputEnded = false
-    private var rgb = IntArray(0)
+    private val converter = PoseYuvConverter()
 
     fun open(file: File): PoseVideoInfo {
         extractor.setDataSource(file.absolutePath)
@@ -89,51 +88,22 @@ internal class PoseVideoDecoder : AutoCloseable {
         return false
     }
 
-    fun copyPixels(image: Image, format: MediaFormat): Bitmap {
+    fun copyPixels(image: Image, format: MediaFormat, optimized: Boolean): Bitmap {
         require(image.format == ImageFormat.YUV_420_888) { "8-bit YUV420 디코더 출력이 필요합니다." }
         val crop = image.cropRect
-        val width = crop.width()
-        val height = crop.height()
-        if (rgb.size != width * height) rgb = IntArray(width * height)
-        val yPlane = image.planes[0]
-        val uPlane = image.planes[1]
-        val vPlane = image.planes[2]
-        val yBuffer = yPlane.buffer
-        val uBuffer = uPlane.buffer
-        val vBuffer = vPlane.buffer
-        val yBase = yBuffer.position()
-        val uBase = uBuffer.position()
-        val vBase = vBuffer.position()
-        val fullRange = format.videoInt(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
         val (kr, kb) = when (format.videoInt(MediaFormat.KEY_COLOR_STANDARD)) {
             MediaFormat.COLOR_STANDARD_BT709 -> 0.2126 to 0.0722
             MediaFormat.COLOR_STANDARD_BT2020 -> 0.2627 to 0.0593
             else -> 0.299 to 0.114
         }
-        val kg = 1 - kr - kb
-        val redV = 2 * (1 - kr)
-        val blueU = 2 * (1 - kb)
-        val greenU = kb * blueU / kg
-        val greenV = kr * redV / kg
-        val chromaScale = if (fullRange) 1.0 else 255.0 / 224
-        for (row in 0 until height) {
-            val sourceY = crop.top + row
-            val yOffset = yBase + sourceY * yPlane.rowStride
-            val uOffset = uBase + sourceY / 2 * uPlane.rowStride
-            val vOffset = vBase + sourceY / 2 * vPlane.rowStride
-            for (column in 0 until width) {
-                val sourceX = crop.left + column
-                val luma = yBuffer.get(yOffset + sourceX * yPlane.pixelStride).toInt() and 255
-                val y = if (fullRange) luma.toDouble() else (luma - 16) * 255.0 / 219
-                val u = ((uBuffer.get(uOffset + sourceX / 2 * uPlane.pixelStride).toInt() and 255) - 128) * chromaScale
-                val v = ((vBuffer.get(vOffset + sourceX / 2 * vPlane.pixelStride).toInt() and 255) - 128) * chromaScale
-                val r = (y + redV * v).toInt().coerceIn(0, 255)
-                val g = (y - greenU * u - greenV * v).toInt().coerceIn(0, 255)
-                val b = (y + blueU * u).toInt().coerceIn(0, 255)
-                rgb[row * width + column] = (255 shl 24) or (r shl 16) or (g shl 8) or b
-            }
+        val color = PoseYuvColor(kr, kb, format.videoInt(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL)
+        val planes = image.planes
+        fun plane(index: Int): PoseYuvPlane = planes[index].let {
+            PoseYuvPlane(it.buffer, it.rowStride, it.pixelStride)
         }
-        return Bitmap.createBitmap(rgb, width, height, Bitmap.Config.ARGB_8888)
+        val pixels = converter.convert(crop.left, crop.top, crop.width(), crop.height(),
+            plane(0), plane(1), plane(2), color, optimized)
+        return Bitmap.createBitmap(pixels, crop.width(), crop.height(), Bitmap.Config.ARGB_8888)
     }
 
     override fun close() {
@@ -144,7 +114,3 @@ internal class PoseVideoDecoder : AutoCloseable {
         }
     }
 }
-
-internal fun Bitmap.uprightVideoFrame(rotation: Int): Bitmap =
-    if (rotation == 0) this else Bitmap.createBitmap(this, 0, 0, width, height,
-        Matrix().apply { postRotate(rotation.toFloat()) }, false)
