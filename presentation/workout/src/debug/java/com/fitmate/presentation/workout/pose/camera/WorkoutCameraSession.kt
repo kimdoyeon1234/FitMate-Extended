@@ -1,9 +1,11 @@
 package com.fitmate.presentation.workout.pose.camera
 
+import android.graphics.Matrix
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
@@ -21,7 +23,8 @@ internal class WorkoutCameraSession(
     private val front: Boolean,
     private val onSwitchAvailable: (Boolean) -> Unit,
     private val onFrame: (FrameStats) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val consumer: CameraFrameConsumer? = null
 ) {
     private val main = ContextCompat.getMainExecutor(preview.context)
     private val worker = Executors.newSingleThreadExecutor()
@@ -51,16 +54,36 @@ internal class WorkoutCameraSession(
                     controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
                     controller.imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
                     controller.cameraSelector = requested
-                    controller.setImageAnalysisAnalyzer(worker) { image ->
-                        val stats = try {
-                            sampler.receive(System.nanoTime(), image.width, image.height, image.imageInfo.rotationDegrees)
-                        } finally {
-                            image.close()
-                        }
-                        if (stats != null) main.execute {
-                            if (!closed) onFrame(stats)
-                        }
+                    if (consumer != null) {
+                        controller.imageAnalysisOutputImageFormat = ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888
                     }
+                    controller.setImageAnalysisAnalyzer(worker, object : ImageAnalysis.Analyzer {
+                        @Volatile private var sensorToPreview: Matrix? = null
+
+                        override fun getTargetCoordinateSystem(): Int =
+                            if (consumer == null) ImageAnalysis.COORDINATE_SYSTEM_ORIGINAL
+                            else ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED
+
+                        override fun updateTransform(matrix: Matrix?) {
+                            sensorToPreview = matrix?.let(::Matrix)
+                        }
+
+                        override fun analyze(image: ImageProxy) {
+                            val stats = try {
+                                val receivedNanos = System.nanoTime()
+                                val sample = sampler.receive(
+                                    receivedNanos, image.width, image.height, image.imageInfo.rotationDegrees
+                                )
+                                consumer?.onFrame(image, receivedNanos, sensorToPreview)
+                                sample
+                            } finally {
+                                image.close()
+                            }
+                            if (stats != null) main.execute {
+                                if (!closed) onFrame(stats)
+                            }
+                        }
+                    })
                     preview.controller = controller
                     controller.bindToLifecycle(owner)
                     cameraState = controller.cameraInfo?.cameraState
@@ -74,6 +97,7 @@ internal class WorkoutCameraSession(
     }
 
     private fun fail(message: String) {
+        consumer?.onCameraError(message)
         close()
         onError(message)
     }
@@ -81,6 +105,7 @@ internal class WorkoutCameraSession(
     fun close() {
         if (closed) return
         closed = true
+        consumer?.close()
         owner.lifecycle.removeObserver(lifecycleObserver)
         cameraState?.removeObserver(observer)
         try {

@@ -1,3 +1,5 @@
+<!-- PR 제목에 [feat], [fix], [docs], [experiment], [build], [perf], [test], [refactor], [chore], [style], [ci] 등 소문자 접두사를 사용합니다. -->
+
 ## 🔗 관련 이슈
 Closes #
 

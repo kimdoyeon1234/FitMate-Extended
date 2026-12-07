@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -7,7 +10,62 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val poseExperimentEnabled = providers.gradleProperty("poseExperiment").orNull == "true"
+
+abstract class DownloadPoseModel : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun download() {
+        val source = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/" +
+            "pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+        val sha256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+        val directory = outputDirectory.get().asFile
+        val asset = directory.resolve("pose_landmarker_lite.task")
+        val temp = temporaryDir.resolve("pose_landmarker_lite.task")
+        try {
+            val connection = URI(source).toURL().openConnection().apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+            }
+            connection.getInputStream().use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(temp.readBytes()).joinToString("") { "%02x".format(it) }
+            check(digest == sha256) { "MediaPipe Lite 모델의 SHA-256이 일치하지 않습니다." }
+            directory.mkdirs()
+            temp.copyTo(asset, overwrite = true)
+        } finally {
+            temp.delete()
+        }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) { variant ->
+        if (poseExperimentEnabled) variant.minSdk = 28
+    }
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (poseExperimentEnabled) {
+            val model = tasks.register<DownloadPoseModel>("downloadPoseExperimentModel") {
+                outputDirectory.set(layout.buildDirectory.dir("generated/poseExperiment/assets"))
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(model, DownloadPoseModel::outputDirectory)
+        }
+    }
+}
+
 android {
+    sourceSets.named("debug") {
+        java.srcDir(if (poseExperimentEnabled) "src/poseExperiment/java" else "src/cameraOnly/java")
+        if (poseExperimentEnabled) manifest.srcFile("src/poseExperiment/AndroidManifest.xml")
+    }
+    if (poseExperimentEnabled) {
+        sourceSets.maybeCreate("testDebug").java.srcDir("src/testPoseExperiment/java")
+    }
+
     namespace = "com.fitmate.presentation.workout"
     compileSdk {
         version = release(36)
@@ -71,6 +129,11 @@ dependencies {
     debugImplementation(libs.androidx.camera.lifecycle)
     debugImplementation(libs.androidx.camera.view)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    if (poseExperimentEnabled) {
+        debugImplementation(libs.androidx.lifecycle.viewmodel.compose)
+        debugImplementation(libs.mediapipe.tasks.vision)
+        debugImplementation(libs.mlkit.pose.detection)
+    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
 

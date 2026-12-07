@@ -1,0 +1,160 @@
+package com.fitmate.presentation.workout.pose
+
+internal data class PoseMetricsSnapshot(
+    val receivedFps: Double?,
+    val completedFps: Double?,
+    val validFps: Double?,
+    val meanMillis: Double?,
+    val p95Millis: Double?,
+    val elapsed: Double,
+    val received: Long,
+    val completed: Long,
+    val valid: Long,
+    val events: Map<PoseEvent, Long>,
+    val phases: Map<PoseMark, LatencyStats>,
+    val left: Long,
+    val right: Long,
+    val resolution: String?,
+    val totalLatency: LatencyStats?,
+    val sdkLatency: LatencyStats?,
+    val jointRmsPercent: Double?,
+    val jointPairs: Long,
+    val resolutionChanged: Boolean,
+    val detection: DetectionSummary
+)
+
+internal class PoseMetrics {
+    private var epoch = 0L
+    private var startNanos: Long? = null
+    private var stopNanos: Long? = null
+    private var deadline: Long? = null
+    private var stabilityEnabled = false
+    private val stability = JointStability()
+    private var detectionDiagnostics = DetectionDiagnostics()
+    private var sdk = LatencyHistogram()
+    private var received = 0L
+    private var completed = 0L
+    private var valid = 0L
+    private var left = 0L
+    private var right = 0L
+    private var lastWidth = 0
+    private var lastHeight = 0
+    private var resolutionChanged = false
+    private var latency = LatencyHistogram()
+    private val phases = mutableMapOf<PoseMark, LatencyHistogram>()
+    private val events = LongArray(PoseEvent.entries.size)
+
+    @Synchronized
+    fun start(now: Long, deadlineNanos: Long? = null, trackStability: Boolean = false) {
+        reset()
+        startNanos = now
+        deadline = deadlineNanos
+        stabilityEnabled = trackStability
+    }
+
+    @Synchronized
+    fun stop(now: Long) {
+        if (startNanos != null && stopNanos == null) stopNanos = minOf(now, deadline ?: now)
+    }
+
+    @Synchronized
+    fun reset() {
+        epoch++
+        startNanos = null
+        stopNanos = null
+        deadline = null
+        stabilityEnabled = false
+        resolutionChanged = false
+        stability.reset()
+        detectionDiagnostics = DetectionDiagnostics()
+        sdk = LatencyHistogram()
+        received = 0
+        completed = 0
+        valid = 0
+        left = 0
+        right = 0
+        latency = LatencyHistogram()
+        phases.clear()
+        events.fill(0)
+    }
+
+    @Synchronized
+    fun onReceive(now: Long, width: Int = 0, height: Int = 0): Long? {
+        if (stabilityEnabled && stopNanos == null && now < (deadline ?: Long.MAX_VALUE) &&
+            width > 0 && lastWidth > 0 && (width != lastWidth || height != lastHeight)
+        ) resolutionChanged = true
+        lastWidth = width
+        lastHeight = height
+        val start = startNanos ?: return null
+        if (stopNanos != null || now < start || now >= (deadline ?: Long.MAX_VALUE)) return null
+        received++
+        return epoch
+    }
+
+    @Synchronized
+    fun event(token: Long?, event: PoseEvent) {
+        if (token == epoch && stopNanos == null && (deadline == null || System.nanoTime() < deadline!!)) {
+            events[event.ordinal]++
+        }
+    }
+
+    @Synchronized
+    fun clearResolution() {
+        lastWidth = 0
+        lastHeight = 0
+    }
+
+    @Synchronized
+    fun onComplete(
+        token: Long?, latencyNanos: Long, hasUsablePose: Boolean, timing: PoseTiming? = null,
+        leftUsable: Boolean = false, rightUsable: Boolean = false,
+        completedAt: Long = System.nanoTime(), sdkNanos: Long = -1,
+        usable: List<PoseLandmark> = emptyList(), width: Int = 0, height: Int = 0,
+        detection: PoseDetection = if (hasUsablePose) PoseDetection.VALID else PoseDetection.ALL_INVALID,
+        mapFailed: Boolean = false
+    ) {
+        if (token != epoch || stopNanos != null || startNanos == null || timing?.completed == true) return
+        if (deadline?.let { completedAt >= it } == true) return
+        if (timing != null) timing.completed = true
+        if (stabilityEnabled) {
+            if (sdkNanos >= 0) sdk.add(sdkNanos)
+            stability.add(usable, width, height)
+        }
+        latency.add(latencyNanos)
+        completed++
+        detectionDiagnostics.record(detection, completedAt, mapFailed)
+        if (hasUsablePose) valid++
+        if (leftUsable) left++
+        if (rightUsable) right++
+        record(timing)
+    }
+
+    @Synchronized
+    fun record(timing: PoseTiming?) {
+        if (timing == null || timing.epoch != epoch || stopNanos != null || !timing.completed) return
+        if (deadline?.let { System.nanoTime() >= it } == true) return
+        timing.recordAvailable { phase, nanos -> phases.getOrPut(phase, ::LatencyHistogram).add(nanos) }
+    }
+
+    @Synchronized
+    fun discard(token: Long?, timing: PoseTiming?) {
+        if (token == null || timing?.discarded == true) return
+        if (timing != null) timing.discarded = true
+        events[PoseEvent.STALE.ordinal]++
+    }
+
+    @Synchronized
+    fun snapshot(now: Long): PoseMetricsSnapshot {
+        val elapsed = ((startNanos?.let { (stopNanos ?: minOf(now, deadline ?: now)) - it } ?: 0L) / 1_000_000_000.0)
+            .coerceAtLeast(0.0)
+        fun fps(count: Long) = count.takeIf { elapsed > 0 }?.div(elapsed)
+        val total = latency.snapshot()
+        return PoseMetricsSnapshot(
+            fps(received), fps(completed), fps(valid), total?.mean, total?.p95, elapsed,
+            received, completed, valid, PoseEvent.entries.associateWith { events[it.ordinal] },
+            phases.mapNotNull { (key, value) -> value.snapshot()?.let { key to it } }.toMap(),
+            left, right, if (lastWidth > 0) "$lastWidth × $lastHeight" else null,
+            total, sdk.snapshot(), stability.rmsPercent(), stability.pairs, resolutionChanged, detectionDiagnostics.snapshot()
+        )
+    }
+}

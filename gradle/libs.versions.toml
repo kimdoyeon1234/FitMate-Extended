@@ -1,5 +1,7 @@
 [versions]
 camerax = "1.6.2"
+mediaPipePose = "0.10.35"
+mlKitPose = "18.0.0-beta5"
 agp = "8.13.2"
 kotlin = "2.0.21"
 coreKtx = "1.17.0"
@@ -29,6 +31,8 @@ concurrentFutures = "1.1.0"
 guava = "32.0.1-android"
 
 [libraries]
+mediapipe-tasks-vision = { module = "com.google.mediapipe:tasks-vision", version.ref = "mediaPipePose" }
+mlkit-pose-detection = { module = "com.google.mlkit:pose-detection", version.ref = "mlKitPose" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }

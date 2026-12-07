@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,6 +87,7 @@ class WorkoutCameraActivity : ComponentActivity() {
         }
 
         val active = requested && granted && resumed && error == null
+        val extension = rememberCameraPreviewExtension()
         val status = when {
             error != null -> "오류"
             active && stats != null -> "프레임 수신 중"
@@ -99,13 +101,15 @@ class WorkoutCameraActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("FitMate 카메라 테스트", style = MaterialTheme.typography.headlineSmall)
+                Text(if (extension == null) "FitMate 카메라 테스트" else "자세 인식 실험", style = MaterialTheme.typography.headlineSmall)
+                if (extension != null) extension.Controls(active)
                 Text("권한 ${if (granted) "허용" else "미허용"} · 카메라 $status")
                 Text("선택 렌즈 ${if (front) "전면 (프리뷰 미러링)" else "후면"}")
 
                 if (active) key(resumeGeneration) {
                     LivePreview(
                         front = front,
+                        extension = extension,
                         onSwitchAvailable = { canSwitch = it },
                         onFrame = { stats = it },
                         onError = {
@@ -117,10 +121,14 @@ class WorkoutCameraActivity : ComponentActivity() {
                 }
 
                 val frame = stats
-                Text("프레임 해상도 ${frame?.let { "${it.width} × ${it.height}" } ?: "—"}")
-                Text("프레임 회전값 ${frame?.let { "${it.rotationDegrees}°" } ?: "—"}")
-                Text("분석 콜백 수신 FPS ${frame?.receivedFps?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—"}")
-                Text("현재 세션 누적 수신 프레임 ${frame?.totalFrames ?: 0}")
+                if (extension == null) {
+                    Text("프레임 해상도 ${frame?.let { "${it.width} × ${it.height}" } ?: "—"}")
+                    Text("프레임 회전값 ${frame?.let { "${it.rotationDegrees}°" } ?: "—"}")
+                    Text("분석 콜백 수신 FPS ${frame?.receivedFps?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—"}")
+                    Text("현재 세션 누적 수신 프레임 ${frame?.totalFrames ?: 0}")
+                } else {
+                    extension.Metrics()
+                }
 
                 if (denied && !granted) {
                     Text("카메라 권한이 필요해요. 계속 거부되면 앱 설정에서 권한을 허용해 주세요.")
@@ -179,6 +187,7 @@ class WorkoutCameraActivity : ComponentActivity() {
 @Composable
 private fun LivePreview(
     front: Boolean,
+    extension: CameraPreviewExtension?,
     onSwitchAvailable: (Boolean) -> Unit,
     onFrame: (FrameStats) -> Unit,
     onError: (String) -> Unit
@@ -192,9 +201,14 @@ private fun LivePreview(
         }
     }
 
-    AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(250.dp))
-    DisposableEffect(preview, owner, front) {
-        val session = WorkoutCameraSession(preview, owner, front, onSwitchAvailable, onFrame, onError)
+    Box(Modifier.fillMaxWidth().height(250.dp)) {
+        AndroidView(factory = { preview }, modifier = Modifier.matchParentSize())
+        if (extension != null) extension.Overlay(Modifier.matchParentSize())
+    }
+    DisposableEffect(preview, owner, front, extension?.sessionKey) {
+        val session = WorkoutCameraSession(
+            preview, owner, front, onSwitchAvailable, onFrame, onError, extension?.open(front)
+        )
         session.start()
         onDispose { session.close() }
     }
