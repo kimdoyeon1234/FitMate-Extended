@@ -30,9 +30,11 @@ internal class MediaPipePoseDetector(context: Context, delegate: Delegate) : Pos
         val input = BitmapImageBuilder(frame.bitmap).build()
         val result = try {
             val started = System.nanoTime()
+            frame.engineTrace?.sdkCall(started)
             frame.timing?.mark(PoseMark.SDK_START, started)
             landmarker.detectForVideo(input, frame.timestampMillis).also {
                 val ended = System.nanoTime()
+                frame.engineTrace?.normalReturn(ended)
                 frame.sdkNanos = ended - started
                 frame.timing?.mark(PoseMark.SDK_DONE, ended)
             }

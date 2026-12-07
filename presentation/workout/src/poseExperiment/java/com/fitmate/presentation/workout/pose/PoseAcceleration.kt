@@ -16,7 +16,7 @@ internal enum class PoseAcceleration {
     }
 
     fun backendDescription(model: PoseModel): String = when (model) {
-        PoseModel.MEDIAPIPE_LITE -> "${label(model)} delegate 요청 · 앱 CPU 자동 재시도 없음"
+        PoseModel.MEDIAPIPE_LITE -> "${label(model)} delegate 요청 · 실제 백엔드 미확인 · 앱 CPU 자동 재시도 없음"
         PoseModel.ML_KIT_BASE -> "${label(model)} 선호 요청 · 실제 백엔드 미확인"
     }
 

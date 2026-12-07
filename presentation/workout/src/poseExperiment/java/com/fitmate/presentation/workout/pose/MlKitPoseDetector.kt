@@ -16,6 +16,7 @@ internal class MlKitPoseDetector(hardwareConfig: Int) : PoseDetector {
     override fun detect(frame: PoseFrame): PoseResult {
         val input = InputImage.fromBitmap(frame.bitmap, 0)
         val started = System.nanoTime()
+        frame.engineTrace?.sdkCall(started)
         frame.timing?.mark(PoseMark.SDK_START, started)
         val task = detector.process(input)
         frame.timing?.mark(PoseMark.TASK_SUBMITTED)
@@ -27,6 +28,7 @@ internal class MlKitPoseDetector(hardwareConfig: Int) : PoseDetector {
                 try {
                     val pose = Tasks.await(task)
                     val ended = System.nanoTime()
+                    frame.engineTrace?.normalReturn(ended)
                     frame.sdkNanos = ended - started
                     frame.timing?.mark(PoseMark.TASK_DONE, ended)
                     frame.timing?.mark(PoseMark.SDK_DONE, ended)

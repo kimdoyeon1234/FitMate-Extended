@@ -3,6 +3,8 @@ package com.fitmate.presentation.workout.pose.camera
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,13 +19,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fitmate.presentation.workout.pose.BenchmarkOutcome
+import com.fitmate.presentation.workout.pose.EngineReuse
 import com.fitmate.presentation.workout.pose.PixelPoint
+import com.fitmate.presentation.workout.pose.WarmupPolicy
 import com.fitmate.presentation.workout.pose.PoseExperimentViewModel
 import com.fitmate.presentation.workout.pose.PoseModel
 import com.fitmate.presentation.workout.pose.PoseAcceleration
@@ -62,6 +68,7 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
             }
         }
         Text(state.status)
+        if (!state.cameraOnly) Text("엔진 · ${state.enginePhase.label}")
         if (!state.cameraOnly) {
             var accelerationExpanded by remember { mutableStateOf(false) }
             androidx.compose.foundation.layout.Box {
@@ -78,11 +85,14 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
                 }
             }
             Text(state.acceleration.backendDescription(state.model), style = MaterialTheme.typography.bodySmall)
-            Text("초기화 ${state.initializationMillis.display("ms")} · 첫 추론 ${state.firstInferenceMillis.display("ms")}",
+            Text("SDK 생성 ${state.initializationMillis.display("ms")} · 첫 정상 추론 ${state.firstInferenceMillis.display("ms")} · 준비 후 첫 유효 ${state.firstValidMillis.display("ms")}",
                 style = MaterialTheme.typography.bodySmall)
         }
         if (active && state.failed) {
             OutlinedButton(onClick = model::retry) { Text("모델 재시도") }
+            if (state.canSaveInitializationFailure) {
+                OutlinedButton(onClick = model::saveInitializationFailure) { Text("초기화 실패 기록 저장") }
+            }
         }
     }
 
@@ -97,9 +107,10 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
         val state = model.uiState
         val benchmark = model.benchmark
         val progress = benchmark.progress
-        val running = progress != null
-        LaunchedEffect(state.measuring, running) {
-            while (state.measuring || running) {
+        val running = benchmark.isRunning
+        val manual = benchmark.measuringManually
+        LaunchedEffect(running) {
+            while (running) {
                 delay(1_000)
                 model.refreshMetrics()
             }
@@ -120,12 +131,15 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
             Text(if (detail) "상세 계측 접기" else "상세 계측 펼치기")
         }
         if (detail) {
-            OutlinedButton(enabled = !state.measuring && !running, onClick = model::toggleDetailedTiming) {
+            OutlinedButton(enabled = !running, onClick = model::toggleDetailedTiming) {
                 Text(if (state.detailedTiming) "세부 계측 켜짐" else "세부 계측 꺼짐")
             }
             Text("해상도 ${snapshot.resolution ?: "—"} · 경과 ${snapshot.elapsed.display("초")}")
             Text("수신 ${snapshot.received} · 완료 ${snapshot.completed} · 유효 ${snapshot.valid}")
-            Text("미제출 ${snapshot.received - (snapshot.events[PoseEvent.SUBMITTED] ?: 0L)}")
+            Text("제출 ${snapshot.events[PoseEvent.SUBMITTED] ?: 0L} · 미제출 ${snapshot.received - (snapshot.events[PoseEvent.SUBMITTED] ?: 0L)}")
+            val detection = snapshot.detection
+            Text("빈 포즈 ${detection.empty} · 전부 무효 ${detection.invalid} · 매핑 실패 ${detection.mapFailures}")
+            Text("최대 연속 빈 포즈 ${detection.longestEmpty} · 손실 ${detection.longestLoss}회 / ${detection.longestLossMillis.display("ms")}")
             snapshot.events.forEach { (event, count) -> Text("${event.label} $count") }
             fun ratio(count: Long) = count.takeIf { snapshot.completed > 0 }?.times(100.0)
                 ?.div(snapshot.completed).display("%")
@@ -140,24 +154,122 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                enabled = !running && (state.ready || state.measuring),
-                onClick = { if (state.measuring) model.stopMeasurement() else model.startMeasurement() }
-            ) { Text(if (state.measuring) "측정 종료" else "측정 시작") }
+                enabled = manual || model.canStartMeasurement,
+                onClick = { if (manual) model.stopMeasurement() else model.startMeasurement() }
+            ) { Text(if (manual) "측정 종료" else "측정 시작") }
             OutlinedButton(enabled = !running, onClick = model::resetMeasurement) { Text("초기화") }
         }
-        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) model.exportBenchmark(uri)
+        val options = model.options
+        OptionPicker("반복", options.repetitions, listOf(1, 5), !running, { "${it}회" }) {
+            model.updateOptions(options.copy(repetitions = it))
         }
-        if (progress != null) Text("벤치마크 ${progress.round}/5 · ${progress.phase.label} · ${progress.remainingSeconds}초")
-        benchmark.message?.let { Text(it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (running) OutlinedButton(onClick = model::stopBenchmark) { Text("벤치마크 중단") }
-            else Button(enabled = !state.measuring && model.benchmarkAvailable, onClick = model::startBenchmark) {
-                Text("벤치마크 시작 (5회)")
+        if (!state.cameraOnly) {
+            OptionPicker("워밍업", options.warmup, WarmupPolicy.entries, !running, { it.label }) {
+                model.updateOptions(options.copy(warmup = it))
             }
-            OutlinedButton(enabled = !running && benchmark.savedCount > 0, onClick = {
-                export.launch("fitmate-pose-benchmark.json")
-            }) { Text("JSON 내보내기 (${benchmark.savedCount})") }
+            OptionPicker("엔진", options.reuse, EngineReuse.entries, !running, { it.label }) {
+                model.updateOptions(options.copy(reuse = it))
+            }
+        }
+        val outcome = benchmark.outcome
+        Text(
+            when {
+                manual -> "수동 측정 중"
+                progress != null -> {
+                    val phase = if (!state.cameraOnly && options.warmup == WarmupPolicy.AFTER_VALID_POSE &&
+                        progress.phase == com.fitmate.presentation.workout.pose.BenchmarkPhase.FIRST_FRAME
+                    ) "첫 유효 검출 대기" else progress.phase.label
+                    "자동 ${progress.round}/${progress.totalRounds} · $phase · ${progress.remainingSeconds}초"
+                }
+                outcome != null -> "측정 ${outcome.label}"
+                else -> "측정 대기"
+            }
+        )
+        benchmark.message?.let { Text(it) }
+        if (running) OutlinedButton(onClick = model::stopBenchmark) { Text("측정 중단") }
+        else Button(enabled = model.canStartMeasurement, onClick = model::startBenchmark) {
+            Text("벤치마크 시작 (${options.repetitions}회)")
+        }
+
+        val history = benchmark.history
+        var selected by remember { mutableStateOf(emptySet<String>()) }
+        var pendingSelection by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+        var exportingAll by rememberSaveable { mutableStateOf(false) }
+        var showHistory by remember { mutableStateOf(false) }
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null && (exportingAll || pendingSelection.isNotEmpty())) {
+                model.exportBenchmark(uri, if (exportingAll) null else pendingSelection.toSet())
+            }
+            exportingAll = false
+            pendingSelection = arrayListOf()
+        }
+        OutlinedButton(enabled = !running && history.isNotEmpty(), onClick = { showHistory = !showHistory }) {
+            Text("저장된 실험 ${history.size}건")
+        }
+        if (showHistory && !running) {
+            Text(history.groupingBy { it.model }.eachCount().entries.joinToString(" · ") { (name, count) -> "$name ${count}건" })
+            history.groupBy { it.model to it.request }.forEach { (condition, runs) ->
+                val counts = runs.groupingBy { it.status }.eachCount()
+                Text("${condition.first} / ${condition.second} · ${runs.size}건 · 완료 ${counts["success"] ?: 0} / 실패 ${counts["failed"] ?: 0} / 중단 ${counts["interrupted"] ?: 0}")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    exportingAll = true
+                    pendingSelection = arrayListOf()
+                    export.launch("fitmate-pose-benchmark.json")
+                }) { Text("전체 JSON") }
+                OutlinedButton(enabled = selected.isNotEmpty(), onClick = {
+                    exportingAll = false
+                    pendingSelection = ArrayList(selected)
+                    export.launch("fitmate-pose-selected.json")
+                }) { Text("선택 JSON (${selected.size})") }
+            }
+            history.forEach { run ->
+                val label = when (run.status) {
+                    "success" -> BenchmarkOutcome.SUCCESS.label
+                    "failed" -> BenchmarkOutcome.FAILED.label
+                    "interrupted" -> BenchmarkOutcome.INTERRUPTED.label
+                    else -> run.status
+                }
+                Row {
+                    Checkbox(checked = run.id in selected, onCheckedChange = { include ->
+                        selected = if (include) selected + run.id else selected - run.id
+                    })
+                    val quality = if (run.quality == "no_valid_detection") " · 유효 검출 0건" else ""
+                    val method = when (run.mode) {
+                        "manual" -> "수동"
+                        "initialization" -> "초기화"
+                        else -> "자동"
+                    }
+                    Text("${run.model} / ${run.request} · $method · $label$quality\n${run.date} · ${run.id.take(8)}")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionPicker(
+    label: String,
+    selected: T,
+    values: List<T>,
+    enabled: Boolean,
+    format: (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        OutlinedButton(enabled = enabled, onClick = { expanded = true }) {
+            Text("$label · ${format(selected)}")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 300.dp)) {
+            values.forEach { value ->
+                DropdownMenuItem(text = { Text(format(value)) }, onClick = {
+                    expanded = false
+                    onSelect(value)
+                })
+            }
         }
     }
 }
@@ -199,5 +311,3 @@ private fun Skeleton(points: Map<Int, PixelPoint>, modifier: Modifier, onDraw: (
         }
     }
 }
-
-

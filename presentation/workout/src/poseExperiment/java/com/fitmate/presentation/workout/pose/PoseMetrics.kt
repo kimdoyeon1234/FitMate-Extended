@@ -19,7 +19,8 @@ internal data class PoseMetricsSnapshot(
     val sdkLatency: LatencyStats?,
     val jointRmsPercent: Double?,
     val jointPairs: Long,
-    val resolutionChanged: Boolean
+    val resolutionChanged: Boolean,
+    val detection: DetectionSummary
 )
 
 internal class PoseMetrics {
@@ -29,6 +30,7 @@ internal class PoseMetrics {
     private var deadline: Long? = null
     private var stabilityEnabled = false
     private val stability = JointStability()
+    private var detectionDiagnostics = DetectionDiagnostics()
     private var sdk = LatencyHistogram()
     private var received = 0L
     private var completed = 0L
@@ -64,6 +66,7 @@ internal class PoseMetrics {
         stabilityEnabled = false
         resolutionChanged = false
         stability.reset()
+        detectionDiagnostics = DetectionDiagnostics()
         sdk = LatencyHistogram()
         received = 0
         completed = 0
@@ -106,7 +109,9 @@ internal class PoseMetrics {
         token: Long?, latencyNanos: Long, hasUsablePose: Boolean, timing: PoseTiming? = null,
         leftUsable: Boolean = false, rightUsable: Boolean = false,
         completedAt: Long = System.nanoTime(), sdkNanos: Long = -1,
-        usable: List<PoseLandmark> = emptyList(), width: Int = 0, height: Int = 0
+        usable: List<PoseLandmark> = emptyList(), width: Int = 0, height: Int = 0,
+        detection: PoseDetection = if (hasUsablePose) PoseDetection.VALID else PoseDetection.ALL_INVALID,
+        mapFailed: Boolean = false
     ) {
         if (token != epoch || stopNanos != null || startNanos == null || timing?.completed == true) return
         if (deadline?.let { completedAt >= it } == true) return
@@ -117,6 +122,7 @@ internal class PoseMetrics {
         }
         latency.add(latencyNanos)
         completed++
+        detectionDiagnostics.record(detection, completedAt, mapFailed)
         if (hasUsablePose) valid++
         if (leftUsable) left++
         if (rightUsable) right++
@@ -148,7 +154,7 @@ internal class PoseMetrics {
             received, completed, valid, PoseEvent.entries.associateWith { events[it.ordinal] },
             phases.mapNotNull { (key, value) -> value.snapshot()?.let { key to it } }.toMap(),
             left, right, if (lastWidth > 0) "$lastWidth × $lastHeight" else null,
-            total, sdk.snapshot(), stability.rmsPercent(), stability.pairs, resolutionChanged
+            total, sdk.snapshot(), stability.rmsPercent(), stability.pairs, resolutionChanged, detectionDiagnostics.snapshot()
         )
     }
 }
