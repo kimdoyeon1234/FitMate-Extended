@@ -9,7 +9,10 @@ param(
     [ValidateRange(0,600)][int]$WarmupSeconds = 10,
     [ValidateRange(0,3600)][int]$MeasurementSeconds = 0,
     [ValidateRange(1,5)][int]$Repeats = 1,
-    [ValidateRange(30,86400)][int]$ResultTimeoutSeconds = 1200,
+    [ValidateRange(30,86400)][int]$ResultTimeoutSeconds = 3600,
+    [string]$SelectConditions,
+    [string]$SmokeResults,
+    [switch]$CompareCoordinates,
     [ValidateRange(0,1800)][int]$CooldownTimeoutSeconds = 300,
     [switch]$Smoke
 )
@@ -68,17 +71,37 @@ function Save-DeviceRun {
     if ($capture.ExitCode -ne 0) { throw 'Could not retrieve device JSON.' }
     [IO.File]::ReadAllText($Path, $utf8) | ConvertFrom-Json
 }
+$traceDirectory = Join-Path $output ('.private-joints-' + [guid]::NewGuid().ToString('N'))
+. (Join-Path $PSScriptRoot 'pose-video-coordinate-comparison.ps1')
+
 $conditions = @(
     @{ Model = 'MEDIAPIPE_LITE'; Acceleration = 'CPU'; Label = 'CPU' },
     @{ Model = 'MEDIAPIPE_LITE'; Acceleration = 'HARDWARE'; Label = 'GPU' },
+    @{ Model = 'MEDIAPIPE_FULL'; Acceleration = 'CPU'; Label = 'CPU' },
+    @{ Model = 'MEDIAPIPE_FULL'; Acceleration = 'HARDWARE'; Label = 'GPU' },
+    @{ Model = 'MEDIAPIPE_HEAVY'; Acceleration = 'CPU'; Label = 'CPU' },
+    @{ Model = 'MEDIAPIPE_HEAVY'; Acceleration = 'HARDWARE'; Label = 'GPU' },
     @{ Model = 'ML_KIT_BASE'; Acceleration = 'CPU'; Label = 'CPU' },
-    @{ Model = 'ML_KIT_BASE'; Acceleration = 'HARDWARE'; Label = 'CPU_GPU' }
+    @{ Model = 'ML_KIT_BASE'; Acceleration = 'HARDWARE'; Label = 'CPU_GPU' },
+    @{ Model = 'ML_KIT_ACCURATE'; Acceleration = 'CPU'; Label = 'CPU' },
+    @{ Model = 'ML_KIT_ACCURATE'; Acceleration = 'HARDWARE'; Label = 'CPU_GPU' }
 )
 if ($Pipeline -in @('Verify','VerifyLegacy')) { $Mode = 'Throughput' }
-if ($OnlyModel -eq 'MediaPipe') { $conditions = @($conditions | Where-Object { $_.Model -eq 'MEDIAPIPE_LITE' }) }
-if ($OnlyModel -eq 'MLKit') { $conditions = @($conditions | Where-Object { $_.Model -eq 'ML_KIT_BASE' }) }
+if ($OnlyModel -eq 'MediaPipe') { $conditions = @($conditions | Where-Object { $_.Model -like 'MEDIAPIPE_*' }) }
+if ($OnlyModel -eq 'MLKit') { $conditions = @($conditions | Where-Object { $_.Model -like 'ML_KIT_*' }) }
 if ($OnlyAcceleration -ne 'All') {
     $conditions = @($conditions | Where-Object { $_.Acceleration -eq $OnlyAcceleration })
+}
+if ($SelectConditions) {
+    $selected = $SelectConditions.Split(',')
+    $conditions = @($conditions | Where-Object { ('{0}:{1}' -f $_.Model,$_.Label) -in $selected })
+}
+if (!$conditions.Count) { throw 'No matching benchmark conditions.' }
+$approved = $null
+if ($SmokeResults) {
+    $approved = @((Get-Content -LiteralPath $SmokeResults -Raw | ConvertFrom-Json).runs |
+        Where-Object { $_.status -eq 'success' -and $_.metrics.valid_frames -gt 0 } |
+        ForEach-Object { '{0}:{1}' -f $_.model,$_.requested_acceleration })
 }
 $pipelineName = if ($Pipeline -eq 'VerifyLegacy') { 'VERIFY_LEGACY' } else { $Pipeline.ToUpperInvariant() }
 $modes = switch ($Mode) { 'Both' { 'REALTIME'; 'THROUGHPUT' }; 'Realtime' { 'REALTIME' }; 'Throughput' { 'THROUGHPUT' } }
@@ -131,7 +154,15 @@ try {
                     }
                     [IO.File]::WriteAllText($path, ($current | ConvertTo-Json -Depth 30), $utf8)
                     $started = $false
+                    $timeout = $false
+                    $progress = $null
+                    $collectCoordinates = $CompareCoordinates.IsPresent -and $videoMode -eq 'THROUGHPUT'
                     try {
+                        if ($null -ne $approved -and ('{0}:{1}' -f $condition.Model,$condition.Label) -notin $approved) {
+                            $current['status'] = 'not_run'
+                            $current['reason'] = 'No successful smoke run with valid detection.'
+                            continue
+                        }
                         $cooldown = [Diagnostics.Stopwatch]::StartNew()
                         $thermal = Get-ThermalStatus
                         while ($null -ne $thermal -and $thermal -ge 2 -and $cooldown.Elapsed.TotalSeconds -lt $CooldownTimeoutSeconds) {
@@ -141,17 +172,43 @@ try {
                         $current['host_thermal_status_before_launch'] = $thermal
                         if ($null -ne $thermal -and $thermal -ge 2) { throw 'Thermal cooldown timed out before launch.' }
                         Invoke-Adb -Arguments @('shell','am','force-stop',$package)
-                        $launch = Invoke-Adb -Arguments @('shell','am','start','-W','-n',$activity,
+                        $launch = Invoke-Adb -Arguments @('shell','am','start','-n',$activity,
                             '--es','run_id',$id,'--es','model',$condition.Model,'--es','acceleration',$condition.Acceleration,
                             '--es','mode',$videoMode,'--es','video_sha256',$hash,'--es','pipeline',$pipelineName,
-                            '--ei','warmup_seconds',"$WarmupSeconds",'--ei','measurement_seconds',"$MeasurementSeconds")
+                            '--ei','warmup_seconds',"$WarmupSeconds",'--ei','measurement_seconds',"$MeasurementSeconds",
+                            '--ez','compare_coordinates',"$collectCoordinates".ToLowerInvariant())
                         if (($launch -join ' ') -match 'Error|Exception') { throw ($launch -join ' ') }
                         $started = $true
                         $wait = [Diagnostics.Stopwatch]::StartNew()
+                        $lastProgress = 0
+                        $initLimit = if ($condition.Model -eq 'MEDIAPIPE_HEAVY') { 150 } else { 90 }
+                        $stallLimit = if ($condition.Model -eq 'MEDIAPIPE_HEAVY') { 120 } else { 75 }
+                        $lastHeartbeat = 0
                         while ($true) {
-                            if ($wait.Elapsed.TotalSeconds -ge $ResultTimeoutSeconds) { throw 'Device result timed out.' }
                             & $adb -s $Serial shell run-as $package test -f "no_backup/pose-video/$id.json"
                             if ($LASTEXITCODE -eq 0) { break }
+                            & $adb -s $Serial shell run-as $package test -f "no_backup/pose-video/$id.progress.json"
+                            if ($LASTEXITCODE -eq 0) {
+                                $raw = & $adb -s $Serial exec-out run-as $package cat "no_backup/pose-video/$id.progress.json"
+                                try {
+                                    $next = ($raw -join '') | ConvertFrom-Json
+                                    if ($next.sequence -gt $lastProgress) {
+                                        $progress = $next
+                                        $lastProgress = $next.sequence
+                                        $lastHeartbeat = $wait.Elapsed.TotalSeconds
+                                    }
+                                } catch { }
+                            }
+                            $elapsed = $wait.Elapsed.TotalSeconds
+                            if ($elapsed -ge $ResultTimeoutSeconds -or
+                                ($elapsed -ge $initLimit -and $progress.phase -ne 'streaming') -or
+                                ($progress.phase -eq 'streaming' -and $elapsed - $lastHeartbeat -ge $stallLimit)) {
+                                $timeout = $true
+                                $limitName = if ($elapsed -ge $ResultTimeoutSeconds) { 'wall-clock' }
+                                    elseif ($progress.phase -ne 'streaming') { 'initialization' }
+                                    else { 'no-progress' }
+                                throw "Device result timed out ($limitName)."
+                            }
                             Start-Sleep -Seconds 2
                         }
                         $result = Save-DeviceRun -Id $id -Path (Join-Path $output "$id.download")
@@ -159,10 +216,18 @@ try {
                         $result | Add-Member -NotePropertyName repeat -NotePropertyValue $repeat
                         $result | Add-Member -NotePropertyName host_thermal_status_before_launch -NotePropertyValue $thermal
                         $current = $result
+                        if ($collectCoordinates -and $result.status -eq 'success' -and !$result.coordinate_trace_error) {
+                            Save-CoordinateTrace -Id $id -Result $result
+                        }
                     } catch {
-                        $current['status'] = if ($started) { 'interrupted' } else { 'failed' }
-                        $current['reason'] = $_.Exception.Message
-                        $current['finished_at_utc'] = [DateTimeOffset]::UtcNow.ToString('o')
+                        if ($current -isnot [System.Collections.IDictionary]) {
+                            $current | Add-Member -NotePropertyName coordinate_trace_error -NotePropertyValue $_.Exception.Message -Force
+                        } else {
+                            $current['status'] = if ($timeout) { 'timeout' } elseif ($started) { 'interrupted' } else { 'failed' }
+                            $current['reason'] = $_.Exception.Message
+                            $current['finished_at_utc'] = [DateTimeOffset]::UtcNow.ToString('o')
+                            if ($null -ne $progress) { $current['partial_progress'] = $progress }
+                        }
                         if ($started) { & $adb -s $Serial shell am force-stop $package | Out-Null }
                     } finally {
                         [IO.File]::WriteAllText($path, ($current | ConvertTo-Json -Depth 30), $utf8)
@@ -174,11 +239,12 @@ try {
         }
     } finally {
         & $adb -s $Serial shell am force-stop $package | Out-Null
-        & $adb -s $Serial shell run-as $package rm -f no_backup/pose-video/input.mp4 | Out-Null
+        & $adb -s $Serial shell "run-as $package sh -c 'rm -f no_backup/pose-video/input.mp4 no_backup/pose-video/*.progress.json* no_backup/pose-video/*.joints*'" | Out-Null
+        if (Test-Path -LiteralPath $traceDirectory) { Remove-Item -LiteralPath $traceDirectory -Recurse -Force }
     }
     Import-Csv (Join-Path $output 'comparison.csv') | Format-Table Model,Request,Mode,Status,ValidFPS,MeanMs,P95Ms
     Write-Output "Results: $output"
-    if (@($rows | Where-Object { $_.status -ne 'success' }).Count -gt 0) {
+    if (@($rows | Where-Object { $_.status -notin @('success','not_run') }).Count -gt 0) {
         throw 'One or more conditions failed or were interrupted. See the saved JSON.'
     }
 } finally {

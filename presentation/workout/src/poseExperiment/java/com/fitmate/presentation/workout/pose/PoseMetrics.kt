@@ -20,10 +20,14 @@ internal data class PoseMetricsSnapshot(
     val jointRmsPercent: Double?,
     val jointPairs: Long,
     val resolutionChanged: Boolean,
-    val detection: DetectionSummary
+    val detection: DetectionSummary,
+    val requiredJoints: DetectionSummary? = null,
+    val cameraSpans: Map<CameraPoseSpan, CameraSpanSample> = emptyMap()
 )
 
-internal class PoseMetrics {
+internal data class CameraSpanSample(val count: Long, val latency: LatencyStats)
+
+internal class PoseMetrics(private val trackRequiredJoints: Boolean = false) {
     private var epoch = 0L
     private var startNanos: Long? = null
     private var stopNanos: Long? = null
@@ -31,17 +35,20 @@ internal class PoseMetrics {
     private var stabilityEnabled = false
     private val stability = JointStability()
     private var detectionDiagnostics = DetectionDiagnostics()
+    private var requiredJoints = newRequiredJointDiagnostics()
     private var sdk = LatencyHistogram()
     private var received = 0L
     private var completed = 0L
     private var valid = 0L
     private var left = 0L
     private var right = 0L
+    private var previousSensorTimestamp: Long? = null
     private var lastWidth = 0
     private var lastHeight = 0
     private var resolutionChanged = false
     private var latency = LatencyHistogram()
     private val phases = mutableMapOf<PoseMark, LatencyHistogram>()
+    private val cameraSpans = mutableMapOf<CameraPoseSpan, LatencyHistogram>()
     private val events = LongArray(PoseEvent.entries.size)
 
     @Synchronized
@@ -67,6 +74,7 @@ internal class PoseMetrics {
         resolutionChanged = false
         stability.reset()
         detectionDiagnostics = DetectionDiagnostics()
+        requiredJoints = newRequiredJointDiagnostics()
         sdk = LatencyHistogram()
         received = 0
         completed = 0
@@ -75,11 +83,13 @@ internal class PoseMetrics {
         right = 0
         latency = LatencyHistogram()
         phases.clear()
+        cameraSpans.clear()
+        previousSensorTimestamp = null
         events.fill(0)
     }
 
     @Synchronized
-    fun onReceive(now: Long, width: Int = 0, height: Int = 0): Long? {
+    fun onReceive(now: Long, width: Int = 0, height: Int = 0, sensorTimestamp: Long? = null): Long? {
         if (stabilityEnabled && stopNanos == null && now < (deadline ?: Long.MAX_VALUE) &&
             width > 0 && lastWidth > 0 && (width != lastWidth || height != lastHeight)
         ) resolutionChanged = true
@@ -88,6 +98,14 @@ internal class PoseMetrics {
         val start = startNanos ?: return null
         if (stopNanos != null || now < start || now >= (deadline ?: Long.MAX_VALUE)) return null
         received++
+        if (sensorTimestamp != null && sensorTimestamp > 0) {
+            previousSensorTimestamp?.let { previous ->
+                if (sensorTimestamp > previous) {
+                    addCameraSpan(CameraPoseSpan.SENSOR_DELIVERED_INTERVAL, sensorTimestamp - previous)
+                }
+            }
+            previousSensorTimestamp = sensorTimestamp
+        }
         return epoch
     }
 
@@ -123,6 +141,10 @@ internal class PoseMetrics {
         latency.add(latencyNanos)
         completed++
         detectionDiagnostics.record(detection, completedAt, mapFailed)
+        requiredJoints?.record(
+            if (leftUsable || rightUsable) PoseDetection.VALID else PoseDetection.ALL_INVALID,
+            completedAt
+        )
         if (hasUsablePose) valid++
         if (leftUsable) left++
         if (rightUsable) right++
@@ -133,7 +155,35 @@ internal class PoseMetrics {
     fun record(timing: PoseTiming?) {
         if (timing == null || timing.epoch != epoch || stopNanos != null || !timing.completed) return
         if (deadline?.let { System.nanoTime() >= it } == true) return
-        timing.recordAvailable { phase, nanos -> phases.getOrPut(phase, ::LatencyHistogram).add(nanos) }
+        timing.recordAvailable { phase, nanos ->
+            phases.getOrPut(phase, ::LatencyHistogram).add(nanos)
+            when (phase) {
+                PoseMark.ROTATED -> addCameraSpan(CameraPoseSpan.CALLBACK_TO_UPRIGHT, timing.sinceCallback(phase))
+                PoseMark.DRAWN -> {
+                    val callbackToDraw = timing.sinceCallback(phase)
+                    timing.elapsed(PoseMark.ADAPTER_DONE, phase)?.let {
+                        addCameraSpan(CameraPoseSpan.RESULT_TO_FIRST_DRAW, it)
+                    }
+                    addCameraSpan(CameraPoseSpan.CALLBACK_TO_FIRST_DRAW, callbackToDraw)
+                    timing.sensorToCallbackNanos?.let { addCameraSpan(CameraPoseSpan.SENSOR_TO_FIRST_DRAW, it + callbackToDraw) }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    @Synchronized
+    fun cameraSpan(token: Long?, span: CameraPoseSpan, nanos: Long, endedAt: Long) {
+        val start = startNanos ?: return
+        if (token != epoch || stopNanos != null || endedAt < start ||
+            deadline?.let { endedAt >= it } == true
+        ) return
+        if (span == CameraPoseSpan.GATE_IDLE && endedAt - nanos < start) return
+        addCameraSpan(span, nanos)
+    }
+
+    private fun addCameraSpan(span: CameraPoseSpan, nanos: Long) {
+        if (nanos >= 0) cameraSpans.getOrPut(span, ::LatencyHistogram).add(nanos)
     }
 
     @Synchronized
@@ -154,7 +204,13 @@ internal class PoseMetrics {
             received, completed, valid, PoseEvent.entries.associateWith { events[it.ordinal] },
             phases.mapNotNull { (key, value) -> value.snapshot()?.let { key to it } }.toMap(),
             left, right, if (lastWidth > 0) "$lastWidth × $lastHeight" else null,
-            total, sdk.snapshot(), stability.rmsPercent(), stability.pairs, resolutionChanged, detectionDiagnostics.snapshot()
+            total, sdk.snapshot(), stability.rmsPercent(), stability.pairs, resolutionChanged,
+            detectionDiagnostics.snapshot(), requiredJoints?.snapshot(),
+            cameraSpans.mapNotNull { (span, histogram) ->
+                histogram.snapshot()?.let { span to CameraSpanSample(histogram.count, it) }
+            }.toMap()
         )
     }
+
+    private fun newRequiredJointDiagnostics() = if (trackRequiredJoints) DetectionDiagnostics() else null
 }

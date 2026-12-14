@@ -10,13 +10,13 @@ class PoseAccelerationTest {
     fun conditionSelectsOnlyItsRequestedFactory() {
         for (model in PoseModel.entries) {
             for (acceleration in PoseAcceleration.entries) {
-                val calls = mutableListOf<Pair<PoseModel, Boolean>>()
+                val calls = mutableListOf<Pair<Boolean, Boolean>>()
                 acceleration.create(
                     model,
-                    mediaPipe = { calls.add(PoseModel.MEDIAPIPE_LITE to it) },
-                    mlKit = { calls.add(PoseModel.ML_KIT_BASE to it) }
+                    mediaPipe = { calls.add(true to it) },
+                    mlKit = { calls.add(false to it) }
                 )
-                assertEquals(listOf(model to (acceleration == PoseAcceleration.HARDWARE)), calls)
+                assertEquals(listOf(model.isMediaPipe to (acceleration == PoseAcceleration.HARDWARE)), calls)
             }
         }
     }

@@ -3,11 +3,16 @@ package com.fitmate.presentation.workout.pose
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.accurate.AccuratePoseDetectorOptions
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 
-internal class MlKitPoseDetector(hardwareConfig: Int) : PoseDetector {
+internal class MlKitPoseDetector(hardwareConfig: Int, accurate: Boolean) : PoseDetector {
     private val detector = PoseDetection.getClient(
-        PoseDetectorOptions.Builder()
+        if (accurate) AccuratePoseDetectorOptions.Builder()
+            .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
+            .setPreferredHardwareConfigs(hardwareConfig)
+            .build()
+        else PoseDetectorOptions.Builder()
             .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
             .setPreferredHardwareConfigs(hardwareConfig)
             .build()

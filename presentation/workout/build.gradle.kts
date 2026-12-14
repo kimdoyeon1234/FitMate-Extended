@@ -18,27 +18,34 @@ abstract class DownloadPoseModel : DefaultTask() {
 
     @TaskAction
     fun download() {
-        val source = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/" +
-            "pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
-        val sha256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+        val models = mapOf(
+            "lite" to "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+            "full" to "5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1",
+            "heavy" to "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"
+        )
+        fun sha256(file: File) = MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
         val directory = outputDirectory.get().asFile
-        val asset = directory.resolve("pose_landmarker_lite.task")
-        val temp = temporaryDir.resolve("pose_landmarker_lite.task")
-        try {
-            val connection = URI(source).toURL().openConnection().apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
+        directory.mkdirs()
+        for ((model, expected) in models) {
+            val name = "pose_landmarker_$model"
+            val asset = directory.resolve("$name.task")
+            if (asset.isFile && sha256(asset) == expected) continue
+            val temp = temporaryDir.resolve("$name.task")
+            try {
+                val source = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/$name/float16/1/$name.task"
+                val connection = URI(source).toURL().openConnection().apply {
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                }
+                connection.getInputStream().use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+                check(sha256(temp) == expected) { "$name 모델의 SHA-256이 일치하지 않습니다." }
+                temp.copyTo(asset, overwrite = true)
+            } finally {
+                temp.delete()
             }
-            connection.getInputStream().use { input ->
-                temp.outputStream().use { output -> input.copyTo(output) }
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(temp.readBytes()).joinToString("") { "%02x".format(it) }
-            check(digest == sha256) { "MediaPipe Lite 모델의 SHA-256이 일치하지 않습니다." }
-            directory.mkdirs()
-            temp.copyTo(asset, overwrite = true)
-        } finally {
-            temp.delete()
         }
     }
 }
@@ -133,6 +140,7 @@ dependencies {
         debugImplementation(libs.androidx.lifecycle.viewmodel.compose)
         debugImplementation(libs.mediapipe.tasks.vision)
         debugImplementation(libs.mlkit.pose.detection)
+        debugImplementation(libs.mlkit.pose.accurate)
     }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 

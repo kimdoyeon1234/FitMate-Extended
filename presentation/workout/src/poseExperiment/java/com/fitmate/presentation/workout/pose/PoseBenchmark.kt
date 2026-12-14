@@ -180,7 +180,7 @@ internal class PoseBenchmark(
                     active.begin(attempt)
                     if (options.recreateBeforeRound(cameraOnly = condition.model == null)) {
                         progress = BenchmarkProgress(round, options.repetitions, BenchmarkPhase.ENGINE,
-                            (POSE_INITIALIZATION_LIMIT_MS / 1_000).toInt())
+                            ((condition.engineTimes()?.initializationLimitMs ?: POSE_INITIALIZATION_LIMIT_MS) / 1_000).toInt())
                         if (!prepareRound()) {
                             finish(BenchmarkOutcome.FAILED, "회차별 엔진을 준비하지 못했어요.", abandonSeries = true)
                             break
@@ -305,11 +305,7 @@ internal class PoseBenchmark(
             put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
             setNullable("app_version", version)
             setNullable("model", condition.model)
-            setNullable("sdk_version", when (condition.model) {
-                PoseModel.MEDIAPIPE_LITE.name -> "0.10.35"
-                PoseModel.ML_KIT_BASE.name -> "18.0.0-beta5"
-                else -> null
-            })
+            setNullable("sdk_version", PoseModel.entries.firstOrNull { it.name == condition.model }?.sdkVersion)
             put("mode", if (condition.model == null) "camera_only" else "pose")
             put("measurement_method", method?.name?.lowercase(Locale.ROOT) ?: "initialization")
             put("detailed_timing", condition.detailedTiming)
@@ -476,7 +472,7 @@ private fun PoseEngineTimes.toJson() = JSONObject().apply {
     setNullable("first_normal_return_elapsed_ms", firstNormalReturn?.let { (it - selected) / 1_000_000.0 })
     setNullable("first_valid_elapsed_ms", firstValid?.let { (it - selected) / 1_000_000.0 })
     setNullable("worker_queue_ms", queueMillis)
-    put("initialization_limit_ms", POSE_INITIALIZATION_LIMIT_MS)
+    put("initialization_limit_ms", initializationLimitMs)
 }
 
 private fun DetectionSummary.validPercent(): Double? = if (normal == 0L) null else valid * 100.0 / normal
@@ -525,7 +521,23 @@ internal fun PoseMetricsSnapshot.toJson(cameraOnly: Boolean) = JSONObject().appl
     setNullable("not_submitted_percent", if (!cameraOnly && received > 0) (received - submitted) * 100.0 / received else null)
     setNullable("uncompleted_after_callback_frames", (received - completed).takeUnless { cameraOnly })
     put("event_counts", JSONObject(events.mapKeys { it.key.name }))
-    if (!cameraOnly) put("detection", detection.toJson())
+    if (!cameraOnly) {
+        put("detection", detection.toJson())
+        if (cameraSpans.isNotEmpty()) put("camera_latency", JSONObject().apply {
+            cameraSpans.forEach { (span, sample) ->
+                put(span.name.lowercase(java.util.Locale.ROOT), sample.latency.toJson().put("samples", sample.count))
+            }
+        })
+        requiredJoints?.let { gate ->
+            put("required_joint_gate", JSONObject().apply {
+                put("either_side_frames", gate.valid)
+                put("held_frames", gate.invalid)
+                setNullable("held_percent_of_completed", if (gate.normal > 0) gate.invalid * 100.0 / gate.normal else null)
+                put("longest_missing_frames", gate.longestLoss)
+                put("longest_missing_span_ms", gate.longestLossMillis)
+            })
+        }
+    }
     put("phase_latency", JSONObject(phases.mapKeys { it.key.name }.mapValues { it.value.toJson() }))
     setNullable("joint_rms_percent_of_image_diagonal", jointRmsPercent)
     put("joint_pairs", jointPairs)

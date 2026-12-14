@@ -7,9 +7,20 @@ internal data class PoseFrame(val id: Long, val timestampMillis: Long, val bitma
     var sdkNanos: Long = -1
 }
 
-internal enum class PoseModel(val label: String) {
-    MEDIAPIPE_LITE("MediaPipe Lite"),
-    ML_KIT_BASE("ML Kit Base")
+internal enum class PoseModel(val label: String, val modelAsset: String? = null) {
+    MEDIAPIPE_LITE("MediaPipe Lite", "pose_landmarker_lite.task"),
+    MEDIAPIPE_FULL("MediaPipe Full", "pose_landmarker_full.task"),
+    MEDIAPIPE_HEAVY("MediaPipe Heavy", "pose_landmarker_heavy.task"),
+    ML_KIT_BASE("ML Kit Base"),
+    ML_KIT_ACCURATE("ML Kit Accurate");
+
+    val isMediaPipe: Boolean get() = modelAsset != null
+    val sdkVersion: String get() = if (isMediaPipe) "0.10.35" else "18.0.0-beta5"
+    val cameraInitializationLimitMs: Long get() = when (this) {
+        MEDIAPIPE_FULL -> 30_000L
+        MEDIAPIPE_HEAVY -> 60_000L
+        else -> POSE_INITIALIZATION_LIMIT_MS
+    }
 }
 
 internal data class Point3(val x: Float, val y: Float, val z: Float)
