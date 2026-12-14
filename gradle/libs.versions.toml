@@ -33,6 +33,7 @@ guava = "32.0.1-android"
 [libraries]
 mediapipe-tasks-vision = { module = "com.google.mediapipe:tasks-vision", version.ref = "mediaPipePose" }
 mlkit-pose-detection = { module = "com.google.mlkit:pose-detection", version.ref = "mlKitPose" }
+mlkit-pose-accurate = { module = "com.google.mlkit:pose-detection-accurate", version.ref = "mlKitPose" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
