@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 
 /** [CameraFrameConsumer.onFrame] may borrow the image for the duration of the callback. */
 internal interface CameraFrameConsumer : AutoCloseable {
-    fun onFrame(image: ImageProxy, receivedNanos: Long, sensorToPreview: Matrix?)
+    fun onFrame(image: ImageProxy, receivedNanos: Long, sensorToPreview: Matrix?, sensorToCallbackNanos: Long?)
     fun onCameraError(message: String) = Unit
 }
 

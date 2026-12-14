@@ -150,7 +150,11 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
             snapshot.phases.forEach { (mark, stats) ->
                 Text("${mark.label}  ${stats.mean.display("ms")} / ${stats.median.display("ms")} / ${stats.p95.display("ms")}")
             }
-            Text("첫 그리기는 Compose 콜백 기준 · 콜백 이전 RGBA 변환 미계측")
+            snapshot.cameraSpans.forEach { (span, sample) ->
+                val stats = sample.latency
+                Text("${span.label} ${stats.mean.display("ms")} / ${stats.median.display("ms")} / ${stats.p95.display("ms")} · ${sample.count}건")
+            }
+            Text("첫 그리기는 Compose 콜백 기준 · 콜백 이전 RGBA 개별 비용 미계측")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(

@@ -7,9 +7,26 @@ internal enum class PoseMark(val label: String) {
     LANDMARKS("랜드마크 후처리"), PROJECTED("프리뷰 좌표 변환"), APPLIED("UI 적용"), DRAWN("첫 그리기")
 }
 
+internal enum class CameraPoseSpan(val label: String) {
+    SENSOR_TO_CALLBACK("센서 → 콜백"),
+    CALLBACK_TO_UPRIGHT("콜백 → 회전 보정 완료"),
+    CALLBACK_TO_FIRST_DRAW("콜백 → 첫 오버레이 그리기"),
+    SENSOR_TO_FIRST_DRAW("센서 → 첫 오버레이 그리기"),
+    GATE_HELD("추론 슬롯 점유"),
+    GATE_IDLE("슬롯 반납 → 다음 획득"),
+    SENSOR_DELIVERED_INTERVAL("전달된 프레임 센서 시각 간격"),
+    RESULT_TO_FIRST_DRAW("어댑터 결과 → 첫 오버레이 그리기"),
+    GATE_WITHOUT_ROTATION_ESTIMATE("회전 제외 슬롯 점유 추정")
+}
+
 internal data class PoseFrameKey(val session: Long, val frame: Long)
 
-internal class PoseTiming(val key: PoseFrameKey, val epoch: Long, received: Long) {
+internal class PoseTiming(
+    val key: PoseFrameKey,
+    val epoch: Long,
+    received: Long,
+    val sensorToCallbackNanos: Long? = null
+) {
     private val stamps = LongArray(PoseMark.entries.size) { Long.MIN_VALUE }
     private var recorded = 0
     var completed = false
@@ -23,6 +40,15 @@ internal class PoseTiming(val key: PoseFrameKey, val epoch: Long, received: Long
         if (stamps[point.ordinal] != Long.MIN_VALUE) return false
         stamps[point.ordinal] = now
         return true
+    }
+
+    fun sinceCallback(point: PoseMark): Long =
+        checkNotNull(elapsed(PoseMark.RECEIVED, point))
+
+    fun elapsed(from: PoseMark, to: PoseMark): Long? {
+        val start = stamps[from.ordinal]
+        val end = stamps[to.ordinal]
+        return if (start != Long.MIN_VALUE && end >= start) end - start else null
     }
 
     fun recordAvailable(record: (PoseMark, Long) -> Unit) {
@@ -48,7 +74,8 @@ internal class LatencyHistogram {
     private val buckets = LongArray(10_001)
     private var largest = 0
     private var total = 0.0
-    private var count = 0L
+    var count = 0L
+        private set
 
     fun add(nanos: Long) {
         val bucket = (nanos / 1_000_000).coerceIn(0, buckets.lastIndex.toLong()).toInt()

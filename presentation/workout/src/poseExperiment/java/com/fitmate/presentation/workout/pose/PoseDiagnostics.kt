@@ -22,7 +22,8 @@ internal data class PoseEngineTimes(
     val sdkCreated: Long? = null,
     val firstSdkCall: Long? = null,
     val firstNormalReturn: Long? = null,
-    val firstValid: Long? = null
+    val firstValid: Long? = null,
+    val initializationLimitMs: Long = POSE_INITIALIZATION_LIMIT_MS
 ) {
     val queueMillis: Double? get() = elapsed(submitted, workerStarted)
     val initializationMillis: Double? get() = elapsed(sdkCreateStarted, sdkCreated)
@@ -39,7 +40,7 @@ internal data class PoseEngineTimes(
 
     fun initializationExpired(now: Long): Boolean {
         val queued = submitted ?: return false
-        return (sdkCreated ?: now) - queued >= POSE_INITIALIZATION_LIMIT_MS * 1_000_000L
+        return (sdkCreated ?: now) - queued >= initializationLimitMs * 1_000_000L
     }
 
     private fun elapsed(start: Long?, end: Long?): Double? =
@@ -47,9 +48,9 @@ internal data class PoseEngineTimes(
 }
 
 /** 각 엔진의 첫 시각은 생성한 세션에 속한다. 프레임마다 복사하거나 게시하지 않는다. */
-internal class PoseEngineTrace(selected: Long) {
+internal class PoseEngineTrace(selected: Long, initializationLimitMs: Long = POSE_INITIALIZATION_LIMIT_MS) {
     @Volatile
-    var times = PoseEngineTimes(selected)
+    var times = PoseEngineTimes(selected, initializationLimitMs = initializationLimitMs)
         private set
 
     fun submitted(now: Long) { times = times.copy(submitted = now) }

@@ -1,6 +1,11 @@
 package com.fitmate.presentation.workout.pose.camera
 
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
+import android.os.SystemClock
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -17,6 +22,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import java.util.concurrent.Executors
 
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 internal class WorkoutCameraSession(
     private val preview: PreviewView,
     private val owner: LifecycleOwner,
@@ -31,6 +37,7 @@ internal class WorkoutCameraSession(
     private val controller = LifecycleCameraController(preview.context.applicationContext)
     private val sampler = FrameStatsSampler()
     private var closed = false
+    @Volatile private var sensorUsesRealtimeClock = false
     private var cameraState: LiveData<CameraState>? = null
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) close()
@@ -71,10 +78,14 @@ internal class WorkoutCameraSession(
                         override fun analyze(image: ImageProxy) {
                             val stats = try {
                                 val receivedNanos = System.nanoTime()
+                                val sensorToCallbackNanos = if (sensorUsesRealtimeClock) {
+                                    val capture = image.imageInfo.timestamp
+                                    (SystemClock.elapsedRealtimeNanos() - capture).takeIf { capture > 0 && it >= 0 }
+                                } else null
                                 val sample = sampler.receive(
                                     receivedNanos, image.width, image.height, image.imageInfo.rotationDegrees
                                 )
-                                consumer?.onFrame(image, receivedNanos, sensorToPreview)
+                                consumer?.onFrame(image, receivedNanos, sensorToPreview, sensorToCallbackNanos)
                                 sample
                             } finally {
                                 image.close()
@@ -86,7 +97,15 @@ internal class WorkoutCameraSession(
                     })
                     preview.controller = controller
                     controller.bindToLifecycle(owner)
-                    cameraState = controller.cameraInfo?.cameraState
+                    val cameraInfo = controller.cameraInfo
+                    if (consumer != null && cameraInfo != null) {
+                        sensorUsesRealtimeClock = runCatching {
+                            Camera2CameraInfo.from(cameraInfo).getCameraCharacteristic(
+                                CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE
+                            ) == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+                        }.getOrDefault(false)
+                    }
+                    cameraState = cameraInfo?.cameraState
                     cameraState?.observe(owner, observer)
                 } catch (error: Exception) {
                     Log.w("FitMateCamera", "카메라 시작 실패", error)

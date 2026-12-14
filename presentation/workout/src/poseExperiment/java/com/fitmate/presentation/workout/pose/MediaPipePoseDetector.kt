@@ -7,14 +7,14 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 
-internal class MediaPipePoseDetector(context: Context, delegate: Delegate) : PoseDetector {
+internal class MediaPipePoseDetector(context: Context, delegate: Delegate, asset: String) : PoseDetector {
     private val gpuThread = if (delegate == Delegate.GPU) Thread.currentThread() else null
     private val landmarker = PoseLandmarker.createFromOptions(
         context,
         PoseLandmarker.PoseLandmarkerOptions.builder()
             .setBaseOptions(
                 BaseOptions.builder()
-                    .setModelAssetPath("pose_landmarker_lite.task")
+                    .setModelAssetPath(asset)
                     .setDelegate(delegate)
                     .build()
             )

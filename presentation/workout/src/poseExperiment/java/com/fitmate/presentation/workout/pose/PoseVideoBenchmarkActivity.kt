@@ -10,8 +10,6 @@ import android.os.Process
 import android.util.AtomicFile
 import android.widget.TextView
 import android.view.WindowManager
-import com.google.mediapipe.tasks.core.Delegate
-import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
@@ -39,23 +37,26 @@ class PoseVideoBenchmarkActivity : Activity() {
         val warmup = intent.getIntExtra("warmup_seconds", 10)
         val duration = intent.getIntExtra("measurement_seconds", 0)
         val hash = intent.getStringExtra("video_sha256")
+        val trace = PoseJointTrace(intent.getBooleanExtra("compare_coordinates", false))
         val context = applicationContext
         val folder = File(context.noBackupFilesDir, "pose-video")
         val worker = newPoseInferenceWorker()
         worker.execute {
             try {
-                val run = PoseVideoBenchmark(context, File(folder, "input.mp4"), cancelled)
-                    .run(id, model, acceleration, mode, warmup, duration, hash, pipeline)
+                val progress = AtomicFile(File(folder, "$id.progress.json"))
+                val run = PoseVideoBenchmark(context, File(folder, "input.mp4"), cancelled, trace) { state ->
+                    progress.writeAtomically { it.write(state.toString().toByteArray(Charsets.UTF_8)) }
+                }.run(id, model, acceleration, mode, warmup, duration, hash, pipeline)
                 run.put("activity_stops", stops.get())
-                val destination = AtomicFile(File(folder, "$id.json"))
-                val output = destination.startWrite()
-                try {
-                    output.write(run.toString(2).toByteArray(Charsets.UTF_8))
-                    destination.finishWrite(output)
-                } catch (failure: Exception) {
-                    destination.failWrite(output)
-                    throw failure
+                if (intent.getBooleanExtra("compare_coordinates", false) && run.optString("status") == "success") {
+                    try {
+                        AtomicFile(File(folder, "$id.joints")).writeAtomically(trace::writeCoordinates)
+                    } catch (failure: Exception) {
+                        run.put("coordinate_trace_error", failure.javaClass.simpleName)
+                    }
                 }
+                AtomicFile(File(folder, "$id.json")).writeAtomically { it.write(run.toString(2).toByteArray(Charsets.UTF_8)) }
+                progress.delete()
                 runOnUiThread {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     label?.text = "영상 벤치마크: " + run.optString("status")
@@ -86,8 +87,33 @@ class PoseVideoBenchmarkActivity : Activity() {
 private class PoseVideoBenchmark(
     private val context: android.content.Context,
     private val input: File,
-    private val cancelled: AtomicBoolean
+    private val cancelled: AtomicBoolean,
+    private val jointTrace: PoseJointTrace = PoseJointTrace(false),
+    private val checkpoint: ((JSONObject) -> Unit)? = null
 ) {
+    private val candidateSequence = PoseFrameSequence()
+    private val completedSequence = PoseFrameSequence()
+    private var checkpointNumber = 0
+    private var lastCheckpointNanos = 0L
+
+    private fun progress(phase: String, force: Boolean = false) {
+        val save = checkpoint ?: return
+        val now = System.nanoTime()
+        if (!force && now - lastCheckpointNanos < 5_000_000_000L) return
+        lastCheckpointNanos = now
+        save(JSONObject().apply {
+            put("sequence", ++checkpointNumber)
+            put("phase", phase)
+            put("completed_frames", completedSequence.count)
+            put("candidate_frames", candidateSequence.count)
+            put("playback_dropped_frames", dropped)
+            if (measuredFrom > 0L) {
+                val snapshot = metrics.snapshot(now)
+                put("valid_frames", snapshot.valid)
+                put("measurement_seconds_at_checkpoint", snapshot.elapsed)
+            }
+        })
+    }
     private val metrics = PoseMetrics()
     private val decoding = LatencyHistogram()
     private val copying = LatencyHistogram()
@@ -134,6 +160,7 @@ private class PoseVideoBenchmark(
         var terminalPss: Long? = null
         var terminalDiagnostics: JSONObject? = null
         try {
+            progress("initializing", force = true)
             val model = PoseModel.valueOf(requireNotNull(modelName))
             val acceleration = PoseAcceleration.valueOf(requireNotNull(request))
             val mode = PoseVideoMode.valueOf(requireNotNull(modeName))
@@ -145,12 +172,9 @@ private class PoseVideoBenchmark(
             require(warmupSeconds in 0..600 && durationSeconds in 0..3600)
             require(input.isFile) { "앱 전용 입력 영상이 없습니다." }
             row.put("requested_acceleration", acceleration.label(model))
-            row.put("sdk_version", if (model == PoseModel.MEDIAPIPE_LITE) "0.10.35" else "18.0.0-beta5")
-            row.put("adapter_input", if (model == PoseModel.MEDIAPIPE_LITE) "BitmapImageBuilder/VIDEO" else "InputImage.fromBitmap(rotation=0)/STREAM_MODE")
-            fun createDetector() = acceleration.create(model,
-                mediaPipe = { gpu -> MediaPipePoseDetector(context, if (gpu) Delegate.GPU else Delegate.CPU) },
-                mlKit = { gpu -> MlKitPoseDetector(if (gpu) PoseDetectorOptions.CPU_GPU else PoseDetectorOptions.CPU) }
-            )
+            row.put("sdk_version", model.sdkVersion)
+            row.put("adapter_input", if (model.isMediaPipe) "BitmapImageBuilder/VIDEO" else "InputImage.fromBitmap(rotation=0)/STREAM_MODE")
+            fun createDetector() = acceleration.createDetector(context, model)
             val reference = if (pipeline.verifies) {
                 row.put("verification_method", "separate_sequential_sessions")
                 val frames = mutableMapOf<Long, Pair<Long, PoseResult>>()
@@ -179,7 +203,9 @@ private class PoseVideoBenchmark(
                     setNullable("declared_fps", info.declaredFps)
                 })
                 val initialization = System.nanoTime()
+                progress("initializing", force = true)
                 createDetector().use { detector ->
+                    progress("streaming", force = true)
                     row.put("initialization_ms", (System.nanoTime() - initialization) / 1_000_000.0)
                     try {
                         measure(decoder, detector, info, mode, schedule, pipeline, row) { result, pts, width, height ->
@@ -233,6 +259,9 @@ private class PoseVideoBenchmark(
         row.setNullable("thermal_status_end", terminalThermal ?: thermal())
         row.setNullable("device_diagnostics_end", terminalDiagnostics)
         row.put("decoded_frames", decoded)
+        row.put("candidate_sequence", candidateSequence.toJson())
+        row.put("completed_sequence", completedSequence.toJson())
+        row.put("joint_quality", jointTrace.summary())
         row.put("playback_dropped_frames", dropped)
         row.setNullable("playback_drop_percent", if (decoded > 0) dropped * 100.0 / decoded else null)
         row.setNullable("decoder_color", decodeName)
@@ -286,9 +315,11 @@ private class PoseVideoBenchmark(
                             playbackStart += measuredFrom - resourceStart
                             metrics.start(measuredFrom, trackStability = true)
                         }
+                        progress("streaming")
                         val due = playbackStart + pos * 1_000
                         if (!warmup) {
                             decoded++
+                            candidateSequence.record(outputFrames, pts)
                             decoding.add(decodeNanos)
                             if (firstMeasuredUs == null) firstMeasuredUs = pos
                             lastMeasuredUs = pos
@@ -355,6 +386,8 @@ private class PoseVideoBenchmark(
                 val done = System.nanoTime()
                 if (warmup) warmupDetection.record(detection, done)
                 else {
+                    completedSequence.record(result.frameId, framePts)
+                    jointTrace.record(result, framePts, width, height)
                     if (detection == PoseDetection.EMPTY) metrics.event(token, PoseEvent.EMPTY)
                     metrics.onComplete(token, done - frameStart, usable.isNotEmpty(),
                         leftUsable = hasJoints(usable, 23), rightUsable = hasJoints(usable, 24),
@@ -384,4 +417,15 @@ private class PoseVideoBenchmark(
     private fun thermal(): Int? = if (Build.VERSION.SDK_INT >= 29) {
         context.getSystemService(PowerManager::class.java)?.currentThermalStatus
     } else null
+}
+
+private inline fun AtomicFile.writeAtomically(write: (java.io.OutputStream) -> Unit) {
+    val output = startWrite()
+    try {
+        write(output)
+        finishWrite(output)
+    } catch (failure: Exception) {
+        failWrite(output)
+        throw failure
+    }
 }

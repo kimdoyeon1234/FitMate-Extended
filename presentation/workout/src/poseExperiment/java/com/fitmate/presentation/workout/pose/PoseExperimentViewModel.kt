@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.os.Trace
 import android.util.Log
 import androidx.camera.core.ImageProxy
 import androidx.compose.runtime.getValue
@@ -13,10 +14,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import com.fitmate.presentation.workout.pose.camera.CameraFrameConsumer
-import com.google.mediapipe.tasks.core.Delegate
-import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,7 +51,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
     private val main = Handler(Looper.getMainLooper())
     private val worker = PoseInferenceQueue.worker
     private val inFlight = PoseInferenceQueue.inFlight
-    private val metrics = PoseMetrics()
+    private val metrics = PoseMetrics(trackRequiredJoints = true)
     private var selectedAt = System.nanoTime()
     private var failedEngineTimes: PoseEngineTimes? = null
     val benchmark = PoseBenchmark(application, viewModelScope, metrics, ::publishSnapshot)
@@ -101,7 +101,12 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
 
     fun onOverlayDraw(timing: PoseTiming) {
         if (uiState.timing !== timing || !timing.mark(PoseMark.DRAWN)) return
-        metrics.record(timing)
+        Trace.beginSection("FitMatePose.firstOverlayDraw")
+        try {
+            metrics.record(timing)
+        } finally {
+            Trace.endSection()
+        }
     }
 
     fun retry() {
@@ -197,13 +202,14 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
         @Volatile var detailedTiming: Boolean
     ) : CameraFrameConsumer {
         @Volatile private var roundSignal: BenchmarkRoundSignal? = null
-        @Volatile private var engine = PoseEngineTrace(selectedAt)
+        @Volatile private var engine = PoseEngineTrace(selectedAt, model.cameraInitializationLimitMs)
 
         fun armFirstFrame(signal: BenchmarkRoundSignal) { roundSignal = signal }
 
         fun engineTimes(): PoseEngineTimes? = if (cameraOnly) null else engine.times
         private val life = PoseSessionState()
         private val ready = AtomicBoolean()
+        private val lastTimedGateRelease = AtomicLong()
         private var nextFrame = 0L
         private var lastTimestampMillis = -1L
         // This reference is accessed only on the serial inference worker.
@@ -214,7 +220,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
 
         private fun initializationError(reason: String): String =
             "${model.label} / ${acceleration.label(model)} 초기화 실패 ($reason). " +
-                if (model == PoseModel.MEDIAPIPE_LITE && acceleration == PoseAcceleration.HARDWARE) {
+                if (model.isMediaPipe && acceleration == PoseAcceleration.HARDWARE) {
                     "앱 CPU 자동 폴백 없음. CPU를 선택해 다시 실행할 수 있어요."
                 } else ""
 
@@ -232,21 +238,23 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             pendingInitialization?.complete(false)
             val completion = CompletableDeferred<Boolean>()
             pendingInitialization = completion
-            val attempt = PoseEngineTrace(selectedAt)
+            val limit = model.cameraInitializationLimitMs
+            val limitSeconds = limit / 1_000
+            val attempt = PoseEngineTrace(selectedAt, limit)
             engine = attempt
             uiState = uiState.copy(
-                enginePhase = PoseEnginePhase.INITIALIZING, status = "모델 초기화 중 (최대 10초)",
+                enginePhase = PoseEnginePhase.INITIALIZING, status = "모델 초기화 중 (최대 ${limitSeconds}초)",
                 initializationMillis = null, firstInferenceMillis = null, firstValidMillis = null,
                 visibleLandmarks = null, previewPoints = emptyMap(), timing = null
             )
             val watchdog = Runnable {
                 if (isCurrent() && engine === attempt && attempt.times.initializationExpired(System.nanoTime())) {
-                    fail(initializationError("제출부터 준비까지 10초 초과"), PoseEnginePhase.TIMED_OUT)
+                    fail(initializationError("제출부터 준비까지 ${limitSeconds}초 초과"), PoseEnginePhase.TIMED_OUT)
                 }
             }
             initTimeout = watchdog
             attempt.submitted(System.nanoTime())
-            main.postDelayed(watchdog, POSE_INITIALIZATION_LIMIT_MS)
+            main.postDelayed(watchdog, limit)
             worker.execute {
                 if (!life.isOpen || engine !== attempt) return@execute
                 attempt.workerStarted(System.nanoTime())
@@ -256,11 +264,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
                     previous?.close()
                     if (!life.isOpen || engine !== attempt) return@execute
                     attempt.sdkCreateStarted(System.nanoTime())
-                    detector = acceleration.create(
-                        model,
-                        mediaPipe = { gpu -> MediaPipePoseDetector(getApplication(), if (gpu) Delegate.GPU else Delegate.CPU) },
-                        mlKit = { accelerated -> MlKitPoseDetector(if (accelerated) PoseDetectorOptions.CPU_GPU else PoseDetectorOptions.CPU) }
-                    )
+                    detector = acceleration.createDetector(getApplication(), model)
                     val now = System.nanoTime()
                     attempt.sdkCreated(now)
                     firstInference = true
@@ -268,7 +272,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
                         main.removeCallbacks(watchdog)
                         if (!isCurrent() || engine !== attempt) return@post
                         if (attempt.times.initializationExpired(now)) {
-                            fail(initializationError("제출부터 준비까지 10초 초과"), PoseEnginePhase.TIMED_OUT)
+                            fail(initializationError("제출부터 준비까지 ${limitSeconds}초 초과"), PoseEnginePhase.TIMED_OUT)
                         } else {
                             ready.set(true)
                             uiState = uiState.copy(enginePhase = PoseEnginePhase.READY, status = "첫 정상 반환 대기 중",
@@ -287,9 +291,14 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             return completion
         }
 
-        override fun onFrame(image: ImageProxy, receivedNanos: Long, sensorToPreview: Matrix?) {
+        override fun onFrame(
+            image: ImageProxy, receivedNanos: Long, sensorToPreview: Matrix?, sensorToCallbackNanos: Long?
+        ) {
             if (!life.isOpen) return
-            val token = metrics.onReceive(receivedNanos, image.width, image.height)
+            val token = metrics.onReceive(
+                receivedNanos, image.width, image.height,
+                if (detailedTiming && !cameraOnly) image.imageInfo.timestamp else null
+            )
             if (cameraOnly) {
                 roundSignal?.accept(receivedNanos, null)
                 return
@@ -305,14 +314,37 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             }
             val id = ++nextFrame
             val timing = token?.takeIf { detailedTiming }?.let {
-                PoseTiming(PoseFrameKey(sessionId, id), it, receivedNanos)
+                PoseTiming(PoseFrameKey(sessionId, id), it, receivedNanos, sensorToCallbackNanos)
+            }
+            val acquired = timing?.let { System.nanoTime() }
+            if (acquired != null) {
+                val previousRelease = lastTimedGateRelease.getAndSet(0L)
+                if (previousRelease > 0) {
+                    metrics.cameraSpan(token, CameraPoseSpan.GATE_IDLE, acquired - previousRelease, acquired)
+                }
+            }
+            if (timing != null && sensorToCallbackNanos != null) {
+                metrics.cameraSpan(token, CameraPoseSpan.SENSOR_TO_CALLBACK, sensorToCallbackNanos, receivedNanos)
+            }
+            fun releaseGate() {
+                val end = acquired?.let { System.nanoTime() }
+                if (end != null) lastTimedGateRelease.set(end)
+                inFlight.set(false)
+                if (end != null && acquired != null) {
+                    val held = end - acquired
+                    metrics.cameraSpan(token, CameraPoseSpan.GATE_HELD, held, end)
+                    val rotation = timing?.elapsed(PoseMark.COPIED, PoseMark.ROTATED)
+                    if (rotation != null) {
+                        metrics.cameraSpan(token, CameraPoseSpan.GATE_WITHOUT_ROTATION_ESTIMATE, held - rotation, end)
+                    }
+                }
             }
             val timestamp = maxOf(lastTimestampMillis + 1, receivedNanos / 1_000_000)
             lastTimestampMillis = timestamp
             val pixels = try {
                 copyUpright(image, sensorToPreview, timing)
             } catch (error: Exception) {
-                inFlight.set(false)
+                releaseGate()
                 metrics.event(token, PoseEvent.ERROR)
                 report("카메라 프레임을 변환할 수 없어요.", error, attempt)
                 return
@@ -331,7 +363,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
                         main.removeCallbacks(timeout)
                         // Closing MediaPipe's MPImage also recycles the wrapped Bitmap.
                         if (!pixels.frame.isRecycled) pixels.frame.recycle()
-                        inFlight.set(false)
+                        releaseGate()
                     }
                 ) {
                     if (life.isOpen && engine === attempt) {
