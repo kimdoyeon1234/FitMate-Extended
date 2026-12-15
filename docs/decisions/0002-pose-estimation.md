@@ -1,7 +1,7 @@
 # 0002. Debug에서 두 자세 인식 SDK 비교
 
 - 날짜: 2026-12-03
-- 상태: 검토 중
+- 상태: 선정 결정은 [ADR 0003](0003-pose-model-selection.md)으로 이어짐
 - 관련 실험: [실시간 자세 인식](../experiments/pose-estimation-comparison.md)
 
 Phase 3-A는 CameraX 1.6.2 입력 위에 MediaPipe Lite와 ML Kit Base를 연결한다. 실험은 `:presentation:workout`의 독립 Debug 카메라 런처를 사용한다. 별도 모듈은 모델 실행을 공유할 때 다시 검토한다. SDK 호출과 좌표 변환은 Android 실험 소스에 둔다.
