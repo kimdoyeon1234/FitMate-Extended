@@ -9,7 +9,11 @@
 | Phase 3-B · 모델 비교 | 비교 종료 | [5개 모델과 CameraX 검증](experiments/pose-model-comparison.md) |
 | Phase 3-C · 선정 | 결정 완료 | [ML Kit Base CPU 선호](decisions/0003-pose-model-selection.md) |
 | Phase 3-D · 회전 실험 | 2026-12-15 종료 | [Bitmap 유지](experiments/pose-camera-rotation.md). SDK 경로는 실험용. 성능 목표 미달, 운동 분석 구현 후 재검증 |
-| Phase 4-A · 스쿼트 기준 설계 | 미착수 | 재개 시 논문에서 필수 관절·촬영 방향·관절 각도·판정 기준을 확인하고 서비스 제안과 구분 |
-| Phase 4 · 관절 각도와 반복 | 개발 예정 | 각도·반복 판정 JVM 테스트 및 실기기 검증 |
-| Phase 5 · 수행 화면과 자세 피드백 | 개발 예정 | 수동 세트 흐름과 함께 검증하고, 낮은 신뢰도에서 판정 보류 |
+| Phase 4-A · 스쿼트 기준 설계 | 설계 승인 완료 · 구현 전 | [근거와 판정 설계](experiments/squat-analysis-design.md) · [협업 기록](ai-development/squat-analysis-design.md) |
+| Phase 4-B · 실루엣 가이드 | 미착수 | 위치·방향·전신 여백, 모호한 측 선택과 준비 흐름 |
+| Phase 4-C · 관절 각도와 안정화 | 미착수 | 직립 보정·실측 유효성·추적 복구. B+C 이후 실기기 1차 |
+| Phase 4-D · 자동 반복 집계 | 미착수 | 시간 기반 상태 전이·중복 방지·수동 전환 경계 |
+| Phase 4-E · 실시간 피드백 | 미착수 | 진행·횟수·인식 상태, 무음·효과음·음성. D+E 이후 실기기 2차 |
+| Phase 4-F · 성능 검증 | 미착수 | 가능한 항목은 2차와 병행. [연결 전·통합 검증 체크리스트](experiments/squat-analysis-design.md#단계별-검증-체크리스트) |
+| Phase 5 · 수행 화면과 자세 피드백 | 개발 예정 | 수동 세트 흐름 검증과 낮은 신뢰도에서의 판정 보류. 세트별 실제 횟수는 기존 서버 계약을 유지하는 Room 로컬 저장안과 서버 API 확장안을 비교 |
 | Phase 6 · 확장 검토 | 개발 예정 | 측정 결과로 종목 확대와 저장 필요성 판단. 서버 변경 시 워치 호환성 검증 |
