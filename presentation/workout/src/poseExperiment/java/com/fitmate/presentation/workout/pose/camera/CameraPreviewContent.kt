@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fitmate.presentation.workout.pose.BenchmarkOutcome
+import com.fitmate.presentation.workout.pose.CameraPoseRotation
 import com.fitmate.presentation.workout.pose.EngineReuse
 import com.fitmate.presentation.workout.pose.PixelPoint
 import com.fitmate.presentation.workout.pose.WarmupPolicy
@@ -85,6 +86,11 @@ private class PosePreviewExtension(private val model: PoseExperimentViewModel) :
                 }
             }
             Text(state.acceleration.backendDescription(state.model), style = MaterialTheme.typography.bodySmall)
+            if (state.canCompareRotation) {
+                OptionPicker("회전", state.rotationMode, CameraPoseRotation.entries, !model.benchmark.isRunning, { it.label }) {
+                    model.selectRotation(it)
+                }
+            }
             Text("SDK 생성 ${state.initializationMillis.display("ms")} · 첫 정상 추론 ${state.firstInferenceMillis.display("ms")} · 준비 후 첫 유효 ${state.firstValidMillis.display("ms")}",
                 style = MaterialTheme.typography.bodySmall)
         }

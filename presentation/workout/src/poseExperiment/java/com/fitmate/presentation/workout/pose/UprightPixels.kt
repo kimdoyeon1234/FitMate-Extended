@@ -9,7 +9,8 @@ internal data class UprightPixels(
     private val bufferWidth: Int,
     private val bufferHeight: Int,
     private val rotation: Int,
-    private val bufferToPreview: Matrix?
+    private val bufferToPreview: Matrix?,
+    val sdkRotationDegrees: Int
 ) {
     fun previewPoints(landmarks: List<PoseLandmark>): Map<Int, PixelPoint> {
         val transform = bufferToPreview ?: return emptyMap()
@@ -29,7 +30,12 @@ internal data class UprightPixels(
 }
 
 /** Copies the full buffer. Only the display transform applies preview cropping and mirroring. */
-internal fun copyUpright(image: ImageProxy, sensorToPreview: Matrix?, timing: PoseTiming? = null): UprightPixels {
+internal fun copyUpright(
+    image: ImageProxy,
+    sensorToPreview: Matrix?,
+    timing: PoseTiming?,
+    rotationMode: CameraPoseRotation
+): UprightPixels {
     val rotation = image.imageInfo.rotationDegrees
     val bufferToSensor = Matrix()
     val transform = if (
@@ -38,6 +44,9 @@ internal fun copyUpright(image: ImageProxy, sensorToPreview: Matrix?, timing: Po
 
     val source = image.toBitmap()
     timing?.mark(PoseMark.COPIED)
+    if (rotationMode == CameraPoseRotation.SDK_METADATA) {
+        return UprightPixels(source, image.width, image.height, rotation, transform, rotation)
+    }
     val upright = try {
         source.uprightPoseFrame(rotation)
     } catch (error: Exception) {
@@ -46,7 +55,7 @@ internal fun copyUpright(image: ImageProxy, sensorToPreview: Matrix?, timing: Po
     }
     timing?.mark(PoseMark.ROTATED)
     if (source !== upright) source.recycle()
-    return UprightPixels(upright, image.width, image.height, rotation, transform)
+    return UprightPixels(upright, image.width, image.height, rotation, transform, 0)
 }
 
 internal fun Bitmap.uprightPoseFrame(rotation: Int): Bitmap =
