@@ -2,8 +2,17 @@ package com.fitmate.presentation.workout.pose
 
 import android.graphics.Bitmap
 
-/** Owned, upright ARGB_8888 pixels. The caller keeps them alive through detect(). */
-internal data class PoseFrame(val id: Long, val timestampMillis: Long, val bitmap: Bitmap, val timing: PoseTiming? = null, val engineTrace: PoseEngineTrace? = null) {
+/** Owned ARGB_8888 pixels. The caller keeps them alive through detect(). Results use upright coordinates. */
+internal data class PoseFrame(
+    val id: Long,
+    val timestampMillis: Long,
+    val bitmap: Bitmap,
+    val timing: PoseTiming? = null,
+    val engineTrace: PoseEngineTrace? = null,
+    val sdkRotationDegrees: Int = 0
+) {
+    val uprightWidth: Int get() = if (rotationSwapsPoseAxes(sdkRotationDegrees)) bitmap.height else bitmap.width
+    val uprightHeight: Int get() = if (rotationSwapsPoseAxes(sdkRotationDegrees)) bitmap.width else bitmap.height
     var sdkNanos: Long = -1
 }
 

@@ -19,7 +19,7 @@ internal class MlKitPoseDetector(hardwareConfig: Int, accurate: Boolean) : PoseD
     )
 
     override fun detect(frame: PoseFrame): PoseResult {
-        val input = InputImage.fromBitmap(frame.bitmap, 0)
+        val input = InputImage.fromBitmap(frame.bitmap, frame.sdkRotationDegrees)
         val started = System.nanoTime()
         frame.engineTrace?.sdkCall(started)
         frame.timing?.mark(PoseMark.SDK_START, started)

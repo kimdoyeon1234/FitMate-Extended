@@ -41,8 +41,11 @@ internal data class PoseExperimentUiState(
     val previewPoints: Map<Int, PixelPoint> = emptyMap(),
     val timing: PoseTiming? = null,
     val cameraOnly: Boolean = false,
-    val detailedTiming: Boolean = true
+    val detailedTiming: Boolean = true,
+    val rotationMode: CameraPoseRotation = CameraPoseRotation.BITMAP
 ) {
+    val canCompareRotation: Boolean get() = !cameraOnly && model == PoseModel.ML_KIT_BASE && acceleration == PoseAcceleration.CPU
+    val effectiveRotation: CameraPoseRotation get() = if (canCompareRotation) rotationMode else CameraPoseRotation.BITMAP
     val ready: Boolean get() = enginePhase.ready
     val failed: Boolean get() = enginePhase == PoseEnginePhase.FAILED || enginePhase == PoseEnginePhase.TIMED_OUT
 }
@@ -90,6 +93,15 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
         current?.close()
         selectedAt = System.nanoTime()
         uiState = uiState.copy(cameraOnly = true)
+        sessionKey++
+    }
+
+    fun selectRotation(mode: CameraPoseRotation) {
+        if (benchmark.isRunning || !uiState.canCompareRotation || mode == uiState.rotationMode) return
+        current?.close()
+        resetMeasurement()
+        selectedAt = System.nanoTime()
+        uiState = uiState.copy(rotationMode = mode)
         sessionKey++
     }
 
@@ -155,7 +167,8 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             lens = lensDirection,
             detailedTiming = state.detailedTiming,
             startup = { uiState.initializationMillis to uiState.firstInferenceMillis },
-            engineTimes = { session?.engineTimes() ?: failedEngineTimes }
+            engineTimes = { session?.engineTimes() ?: failedEngineTimes },
+            rotationMode = state.effectiveRotation.takeUnless { state.cameraOnly }
         )
     }
 
@@ -186,7 +199,10 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             enginePhase = PoseEnginePhase.WAITING, canSaveInitializationFailure = false,
             initializationMillis = null, firstInferenceMillis = null, firstValidMillis = null
         )
-        return Session(uiState.model, uiState.acceleration, uiState.cameraOnly, ++nextSession, uiState.detailedTiming).also {
+        return Session(
+            uiState.model, uiState.acceleration, uiState.cameraOnly, ++nextSession, uiState.effectiveRotation,
+            uiState.detailedTiming
+        ).also {
             current = it
             it.start()
         }
@@ -199,6 +215,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
     private inner class Session(
         private val model: PoseModel, private val acceleration: PoseAcceleration,
         private val cameraOnly: Boolean, private val sessionId: Long,
+        private val rotationMode: CameraPoseRotation,
         @Volatile var detailedTiming: Boolean
     ) : CameraFrameConsumer {
         @Volatile private var roundSignal: BenchmarkRoundSignal? = null
@@ -342,7 +359,7 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             val timestamp = maxOf(lastTimestampMillis + 1, receivedNanos / 1_000_000)
             lastTimestampMillis = timestamp
             val pixels = try {
-                copyUpright(image, sensorToPreview, timing)
+                copyUpright(image, sensorToPreview, timing, rotationMode)
             } catch (error: Exception) {
                 releaseGate()
                 metrics.event(token, PoseEvent.ERROR)
@@ -369,7 +386,8 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
                     if (life.isOpen && engine === attempt) {
                         timing?.mark(PoseMark.WORKER)
                         metrics.event(token, PoseEvent.SUBMITTED)
-                        infer(PoseFrame(id, timestamp, pixels.frame, timing, attempt), pixels, receivedNanos, token, attempt)
+                        val frame = PoseFrame(id, timestamp, pixels.frame, timing, attempt, pixels.sdkRotationDegrees)
+                        infer(frame, pixels, receivedNanos, token, attempt)
                     } else {
                         metrics.discard(token, timing)
                     }
@@ -384,8 +402,8 @@ internal class PoseExperimentViewModel(application: Application) : AndroidViewMo
             frame: PoseFrame, pixels: UprightPixels, received: Long, token: Long?, attempt: PoseEngineTrace
         ) {
             try {
-                val width = frame.bitmap.width
-                val height = frame.bitmap.height
+                val width = frame.uprightWidth
+                val height = frame.uprightHeight
                 val firstStarted = if (firstInference) System.nanoTime() else null
                 val result = checkNotNull(detector).detect(frame)
                 val completed = System.nanoTime()

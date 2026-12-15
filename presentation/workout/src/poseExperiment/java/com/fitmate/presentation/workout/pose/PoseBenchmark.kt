@@ -61,7 +61,8 @@ internal data class BenchmarkCondition(
     val lens: String?,
     val detailedTiming: Boolean,
     val startup: () -> Pair<Double?, Double?>,
-    val engineTimes: () -> PoseEngineTimes?
+    val engineTimes: () -> PoseEngineTimes?,
+    val rotationMode: CameraPoseRotation? = null
 )
 
 internal data class BenchmarkWindow(val start: Long, val durationSeconds: Int) {
@@ -309,6 +310,7 @@ internal class PoseBenchmark(
             put("mode", if (condition.model == null) "camera_only" else "pose")
             put("measurement_method", method?.name?.lowercase(Locale.ROOT) ?: "initialization")
             put("detailed_timing", condition.detailedTiming)
+            setNullable("rotation_mode", condition.rotationMode?.name?.lowercase(Locale.ROOT))
             setNullable("requested_acceleration", condition.requestedAcceleration)
             put("actual_backend_status", if (condition.model == null) "not_applicable" else "unverified")
             setNullable("lens", condition.lens)
